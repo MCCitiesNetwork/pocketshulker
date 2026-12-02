@@ -38,6 +38,19 @@ export async function box(server: ServerWrapper, player: PlayerWrapper, slot: nu
     return { tagged: found[1] === 'true', contents: found[2] === '' ? [] : found[2].split(',') };
 }
 
+/**
+ * A fingerprint of the whole item in a Bukkit inventory slot, every component included: equal
+ * only for equal items. The companion hashes the item's JSON with keys sorted, because
+ * components are an unordered map and RCON cuts replies off near 4 KB.
+ */
+export async function itemJson(server: ServerWrapper, player: PlayerWrapper, slot: number): Promise<string> {
+    const reply = await server.execute(`pst item ${player.username} ${slot}`);
+    if (!reply.startsWith('item=')) {
+        throw new Error(`pst item answered: ${reply}`);
+    }
+    return reply.slice('item='.length);
+}
+
 /** Whether the player has escrowed contents in their data. */
 export async function escrow(server: ServerWrapper, player: PlayerWrapper): Promise<boolean> {
     return (await server.execute(`pst escrow ${player.username}`)).includes('escrow=true');

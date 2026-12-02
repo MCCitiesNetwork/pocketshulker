@@ -1,17 +1,24 @@
 package com.minecraftcitiesnetwork.pocketshulker.e2e;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.BundleContents;
 import io.papermc.paper.datacomponent.item.ItemContainerContents;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -92,6 +99,7 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             case "escrow" -> "escrow=" + player(args[1]).getPersistentDataContainer().has(ESCROW_ITEMS);
             case "ready" -> "loaded=" + this.loaded.contains(player(args[1]).getUniqueId());
             case "groundboxes" -> groundBoxes();
+            case "item" -> item(player(args[1]), Integer.parseInt(args[2]));
             case "plantescrow" -> plantEscrow(player(args[1]), args[2], Integer.parseInt(args[3]));
             case "openchest" -> {
                 player(args[1]).openInventory(Bukkit.createInventory(null, 27, Component.text("pst chest")));
@@ -173,6 +181,42 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             return "none";
         }
         return describe(item);
+    }
+
+    /**
+     * The whole item in a slot, every component included, as the server would save it, as a
+     * SHA-256 of its JSON with keys sorted at every level. Unlike {@code data get}, nothing is
+     * cut short, and the answer fits in one RCON reply however big the item is. Components are
+     * an unordered map, so sorting makes equal items hash equal, and only equal items.
+     */
+    @SuppressWarnings("deprecation")
+    private static @NotNull String item(@NotNull Player player, int slot) {
+        ItemStack item = player.getInventory().getItem(slot);
+        if (item == null || item.isEmpty()) {
+            return "item=none";
+        }
+        String json = canonical(Bukkit.getUnsafe().serializeItemAsJson(item));
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(json.getBytes(StandardCharsets.UTF_8));
+            return "item=sha256:" + HexFormat.of().formatHex(digest) + " length=" + json.length();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static @NotNull String canonical(@NotNull JsonElement element) {
+        if (element.isJsonObject()) {
+            List<String> entries = new ArrayList<>();
+            new TreeMap<>(element.getAsJsonObject().asMap())
+                    .forEach((key, value) -> entries.add(new JsonPrimitive(key) + ":" + canonical(value)));
+            return "{" + String.join(",", entries) + "}";
+        }
+        if (element.isJsonArray()) {
+            List<String> entries = new ArrayList<>();
+            element.getAsJsonArray().forEach(value -> entries.add(canonical(value)));
+            return "[" + String.join(",", entries) + "]";
+        }
+        return element.toString();
     }
 
     /** Every shulker box lying on the ground, described as {@code pst box} describes one. */

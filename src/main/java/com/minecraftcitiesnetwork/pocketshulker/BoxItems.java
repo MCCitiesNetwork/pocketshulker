@@ -33,15 +33,33 @@ public final class BoxItems {
     /**
      * A single box that vanilla would let its holder open: not locked, and with no loot table
      * still to roll. Opening either kind from the hand would bypass what vanilla does with them.
+     * Also refused: a box holding items past its 27th slot. The component allows slots up to
+     * 255, a command or another plugin can put items there, and the window has nowhere to show
+     * them, so opening such a box would lose them.
      */
     public boolean isOpenable(@Nullable ItemStack item) {
-        if (!isBox(item) || item.getAmount() != 1 || item.hasData(DataComponentTypes.CONTAINER_LOOT)) {
+        if (!isBox(item) || item.getAmount() != 1 || item.hasData(DataComponentTypes.CONTAINER_LOOT)
+                || holdsPastLastSlot(item)) {
             return false;
         }
         // Paper 26.3 has no data component type for minecraft:lock, so it is read off the block state.
         return !(item.getItemMeta() instanceof BlockStateMeta meta
                 && meta.getBlockState() instanceof Lockable lockable
                 && lockable.isLocked());
+    }
+
+    private static boolean holdsPastLastSlot(@NotNull ItemStack box) {
+        ItemContainerContents container = box.getData(DataComponentTypes.CONTAINER);
+        if (container == null) {
+            return false;
+        }
+        List<ItemStack> items = container.contents();
+        for (int i = SIZE; i < items.size(); i++) {
+            if (!items.get(i).isEmpty()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The box's slots, by index; an empty slot is null. */

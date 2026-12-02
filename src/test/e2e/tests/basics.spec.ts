@@ -1,6 +1,6 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
 import { Vec3 } from 'vec3';
-import { PLATFORM_Y, box, conserved, count, escrow, give, giveBox, marker, openBox, opensOnUse, ready } from './support/boxes.js';
+import { PLATFORM_Y, box, conserved, count, escrow, give, giveBox, itemJson, marker, openBox, opensOnUse, ready } from './support/boxes.js';
 
 /*
  * Opening and closing. The box arrives in hotbar slot 0, which is Bukkit inventory slot 0 and
@@ -16,13 +16,6 @@ async function anOrdinaryBoxStillOpens(server: ServerWrapper, player: PlayerWrap
     await server.execute(`clear ${player.username}`);
     await giveBox(server, player, marker(), 1);
     await openBox(player);
-}
-
-/** The item in a slot as the server stores it, components and all. */
-async function itemData(server: ServerWrapper, player: PlayerWrapper, slot: number): Promise<string> {
-    const reply = await server.execute(`data get entity ${player.username} Inventory[{Slot:${slot}b}]`);
-    // "<name> has the following entity data: {...}"
-    return reply.slice(reply.indexOf(':') + 1).trim();
 }
 
 test('opening shows the contents and leaves the box empty, tagged and escrowed', async ({ player, server }) => {
@@ -111,14 +104,15 @@ for (const [kind, prepare] of [
     test(`${kind} opened and closed unchanged is exactly what it was`, async ({ player, server }) => {
         await prepare(server, player);
         await sleep(250);
-        const before = await itemData(server, player, 0);
-        expect(before).toContain('shulker_box');
+        const before = await itemJson(server, player, 0);
+        expect(before).toMatch(/^sha256:/);
+        expect(await box(server, player, 0)).not.toBeNull();
 
         const window = await openBox(player);
         player.bot.closeWindow(window);
         await sleep(500);
 
-        expect(await itemData(server, player, 0)).toBe(before);
+        expect(await itemJson(server, player, 0)).toBe(before);
     });
 }
 
@@ -150,6 +144,21 @@ test('a box with an unrolled loot table does not open', async ({ player, server 
     await sleep(250);
 
     expect(await opensOnUse(player)).toBe(false);
+    await anOrdinaryBoxStillOpens(server, player);
+});
+
+test('a box holding items past its 27th slot does not open, and keeps them', async ({ player, server }) => {
+    await ready(server, player);
+    // The container component allows slots up to 255; a placed box only has 27. Opening this
+    // one would leave nowhere in the window for the item in slot 30.
+    await server.execute(`give ${player.username} shulker_box[container=[{slot:0,item:{id:"minecraft:emerald",count:1}},{slot:30,item:{id:"minecraft:diamond",count:1}}]]`);
+    await sleep(250);
+    const before = await itemJson(server, player, 0);
+    expect(await server.execute(`data get entity ${player.username} Inventory[{Slot:0b}].components."minecraft:container"[1].slot`))
+        .toContain('30');
+
+    expect(await opensOnUse(player)).toBe(false);
+    expect(await itemJson(server, player, 0)).toBe(before);
     await anOrdinaryBoxStillOpens(server, player);
 });
 
