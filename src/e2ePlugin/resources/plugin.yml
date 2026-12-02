@@ -1,0 +1,13 @@
+name: PocketShulkerTest
+version: "1"
+main: com.minecraftcitiesnetwork.pocketshulker.e2e.PocketShulkerTestPlugin
+api-version: "26.3"
+description: Test-only companion for PocketShulker's live-server tests. Never install it on a real server.
+commands:
+  pst:
+    description: Live-test hooks.
+    permission: pocketshulkertest.admin
+permissions:
+  pocketshulkertest.admin:
+    description: Run the live-test hooks.
+    default: op

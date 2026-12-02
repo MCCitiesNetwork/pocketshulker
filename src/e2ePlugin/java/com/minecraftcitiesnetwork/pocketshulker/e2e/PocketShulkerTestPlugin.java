@@ -1,0 +1,253 @@
+package com.minecraftcitiesnetwork.pocketshulker.e2e;
+
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.BundleContents;
+import io.papermc.paper.datacomponent.item.ItemContainerContents;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+import org.bukkit.block.BlockState;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.ItemFrame;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.BlockInventoryHolder;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.permissions.PermissionAttachment;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Test-only hooks for PocketShulker's live-server tests. Every reply is one line of plain text,
+ * read back over RCON by the specs.
+ *
+ * <p>The heart of it is {@code count}: how many items carrying a test's marker exist anywhere on
+ * the server. A dupe test takes it before and after an action, and the two must be equal.
+ */
+public final class PocketShulkerTestPlugin extends JavaPlugin {
+
+    private static final NamespacedKey MARKER = new NamespacedKey("pst", "marker");
+    private static final NamespacedKey SESSION = new NamespacedKey("pocketshulker", "session");
+    private static final NamespacedKey ESCROW_ITEMS = new NamespacedKey("pocketshulker", "escrow_items");
+
+    private final Map<UUID, PermissionAttachment> attachments = new HashMap<>();
+
+    @Override
+    public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label,
+                             @NotNull String @NotNull [] args) {
+        if (args.length == 0) {
+            sender.sendMessage("usage: pst give|givebox|count|box|escrow|openchest|perm|disable|enable|halt");
+            return true;
+        }
+        sender.sendMessage(switch (args[0]) {
+            case "give" -> give(player(args[1]), Material.matchMaterial(args[2]), Integer.parseInt(args[3]), args[4]);
+            case "givebox" -> giveBox(player(args[1]), args[2], Integer.parseInt(args[3]), args.length > 4 ? args[4] : null);
+            case "count" -> "count=" + count(args[1]);
+            case "box" -> box(player(args[1]), Integer.parseInt(args[2]));
+            case "escrow" -> "escrow=" + player(args[1]).getPersistentDataContainer().has(ESCROW_ITEMS);
+            case "openchest" -> {
+                player(args[1]).openInventory(Bukkit.createInventory(null, 27, Component.text("pst chest")));
+                yield "ok";
+            }
+            case "perm" -> perm(player(args[1]), args[2], Boolean.parseBoolean(args[3]));
+            case "disable" -> {
+                getServer().getPluginManager().disablePlugin(pocketShulker());
+                yield "ok";
+            }
+            case "enable" -> {
+                getServer().getPluginManager().enablePlugin(pocketShulker());
+                yield "ok";
+            }
+            case "halt" -> {
+                // A crash: no save, no shutdown hooks, no plugin disable.
+                Runtime.getRuntime().halt(1);
+                yield "unreachable";
+            }
+            default -> "unknown: " + args[0];
+        });
+        return true;
+    }
+
+    private static @NotNull Player player(@NotNull String name) {
+        Player player = Bukkit.getPlayerExact(name);
+        if (player == null) {
+            throw new IllegalArgumentException("no online player " + name);
+        }
+        return player;
+    }
+
+    private @NotNull Plugin pocketShulker() {
+        Plugin plugin = getServer().getPluginManager().getPlugin("PocketShulker");
+        if (plugin == null) {
+            throw new IllegalStateException("PocketShulker is not installed");
+        }
+        return plugin;
+    }
+
+    private static @NotNull ItemStack marked(@NotNull Material material, int amount, @NotNull String marker) {
+        ItemStack item = new ItemStack(material, amount);
+        item.editPersistentDataContainer(pdc -> pdc.set(MARKER, PersistentDataType.STRING, marker));
+        return item;
+    }
+
+    private static @NotNull String give(@NotNull Player player, @Nullable Material material, int amount,
+                                        @NotNull String marker) {
+        if (material == null) {
+            return "unknown material";
+        }
+        List<ItemStack> stacks = new ArrayList<>();
+        for (int left = amount; left > 0; left -= material.getMaxStackSize()) {
+            stacks.add(marked(material, Math.min(left, material.getMaxStackSize()), marker));
+        }
+        Map<Integer, ItemStack> leftover = player.getInventory().addItem(stacks.toArray(ItemStack[]::new));
+        return leftover.isEmpty() ? "ok" : "inventory full";
+    }
+
+    private static @NotNull String giveBox(@NotNull Player player, @NotNull String marker, int stacks,
+                                           @Nullable String name) {
+        List<ItemStack> contents = new ArrayList<>();
+        for (int i = 0; i < stacks; i++) {
+            contents.add(marked(Material.DIAMOND, 64, marker));
+        }
+        ItemStack box = new ItemStack(Material.SHULKER_BOX);
+        if (!contents.isEmpty()) {
+            box.setData(DataComponentTypes.CONTAINER, ItemContainerContents.containerContents(contents));
+        }
+        if (name != null) {
+            box.setData(DataComponentTypes.CUSTOM_NAME, Component.text(name));
+        }
+        return player.getInventory().addItem(box).isEmpty() ? "ok" : "inventory full";
+    }
+
+    private static @NotNull String box(@NotNull Player player, int slot) {
+        ItemStack item = player.getInventory().getItem(slot);
+        if (item == null || item.isEmpty()) {
+            return "none";
+        }
+        boolean tagged = item.getPersistentDataContainer().has(SESSION);
+        List<String> entries = new ArrayList<>();
+        ItemContainerContents container = item.getData(DataComponentTypes.CONTAINER);
+        if (container != null) {
+            List<ItemStack> contents = container.contents();
+            for (int i = 0; i < contents.size(); i++) {
+                ItemStack inside = contents.get(i);
+                if (!inside.isEmpty()) {
+                    entries.add(i + ":" + inside.getType() + ":" + inside.getAmount());
+                }
+            }
+        }
+        return "type=" + item.getType() + " tagged=" + tagged + " contents=[" + String.join(",", entries) + "]";
+    }
+
+    private @NotNull String perm(@NotNull Player player, @NotNull String node, boolean value) {
+        this.attachments.computeIfAbsent(player.getUniqueId(), id -> player.addAttachment(this)).setPermission(node, value);
+        return "ok";
+    }
+
+    /** Every marked item on the server: players, entities, and block inventories in loaded chunks. */
+    private static long count(@NotNull String marker) {
+        Set<Inventory> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+        long total = 0;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            total += count(seen, player.getInventory(), marker);
+            total += count(player.getItemOnCursor(), marker);
+            total += count(seen, player.getEnderChest(), marker);
+            // The open top inventory: a PocketShulker view, a chest, or the player's crafting grid.
+            total += count(seen, player.getOpenInventory().getTopInventory(), marker);
+        }
+        for (World world : Bukkit.getWorlds()) {
+            for (Entity entity : world.getEntities()) {
+                total += countEntity(seen, entity, marker);
+            }
+            for (Chunk chunk : world.getLoadedChunks()) {
+                for (BlockState state : chunk.getTileEntities()) {
+                    if (state instanceof BlockInventoryHolder holder) {
+                        total += count(seen, holder.getInventory(), marker);
+                    }
+                }
+            }
+        }
+        return total;
+    }
+
+    private static long countEntity(@NotNull Set<Inventory> seen, @NotNull Entity entity, @NotNull String marker) {
+        if (entity instanceof Player) {
+            return 0;
+        }
+        long total = 0;
+        if (entity instanceof Item item) {
+            total += count(item.getItemStack(), marker);
+        }
+        if (entity instanceof ItemFrame frame) {
+            total += count(frame.getItem(), marker);
+        }
+        if (entity instanceof LivingEntity living) {
+            EntityEquipment equipment = living.getEquipment();
+            if (equipment != null) {
+                for (EquipmentSlot slot : EquipmentSlot.values()) {
+                    if (living.canUseEquipmentSlot(slot)) {
+                        total += count(equipment.getItem(slot), marker);
+                    }
+                }
+            }
+        }
+        if (entity instanceof InventoryHolder holder) {
+            total += count(seen, holder.getInventory(), marker);
+        }
+        return total;
+    }
+
+    private static long count(@NotNull Set<Inventory> seen, @NotNull Inventory inventory, @NotNull String marker) {
+        if (!seen.add(inventory)) {
+            return 0;
+        }
+        long total = 0;
+        for (ItemStack item : inventory.getContents()) {
+            total += count(item, marker);
+        }
+        return total;
+    }
+
+    /** The marked amount of this stack, plus whatever is inside it, at any depth. */
+    private static long count(@Nullable ItemStack item, @NotNull String marker) {
+        if (item == null || item.isEmpty()) {
+            return 0;
+        }
+        long total = marker.equals(item.getPersistentDataContainer().get(MARKER, PersistentDataType.STRING))
+                ? item.getAmount() : 0;
+        ItemContainerContents container = item.getData(DataComponentTypes.CONTAINER);
+        if (container != null) {
+            for (ItemStack inside : container.contents()) {
+                total += count(inside, marker) * item.getAmount();
+            }
+        }
+        BundleContents bundle = item.getData(DataComponentTypes.BUNDLE_CONTENTS);
+        if (bundle != null) {
+            for (ItemStack inside : bundle.contents()) {
+                total += count(inside, marker) * item.getAmount();
+            }
+        }
+        return total;
+    }
+}

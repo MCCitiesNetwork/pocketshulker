@@ -1,7 +1,17 @@
+import groovy.json.JsonSlurper
+import java.net.URI
+import java.security.MessageDigest
+import me.drownek.plugwright.local.LocalMode
+
 plugins {
     id("pocketshulker-conventions")
     alias(libs.plugins.run.paper)
+    alias(libs.plugins.plugwright)
 }
+
+// A test-only companion plugin for the live-server tests: counts items, inspects boxes, forces
+// situations. Built into its own jar and staged onto the test server. Never shipped.
+val e2ePlugin: SourceSet by sourceSets.creating
 
 dependencies {
     compileOnly(libs.paper.api)
@@ -11,11 +21,16 @@ dependencies {
     testRuntimeOnly(libs.paper.api)
     // Only for Bukkit interfaces too large to fake by hand, such as Inventory.
     testImplementation(libs.mockito.core)
+
+    "e2ePluginCompileOnly"(libs.paper.api)
+    "e2ePluginCompileOnly"(libs.annotations)
 }
+
+val pluginJarName = "PocketShulker-${project.version}.jar"
 
 tasks {
     jar {
-        archiveFileName.set("PocketShulker-${project.version}.jar")
+        archiveFileName.set(pluginJarName)
     }
 
     processResources {
@@ -29,5 +44,107 @@ tasks {
 
     runServer {
         minecraftVersion(libs.versions.minecraft.get())
+    }
+}
+
+val e2ePluginJar by tasks.registering(Jar::class) {
+    from(e2ePlugin.output)
+    archiveFileName.set("PocketShulkerTest.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("e2e"))
+}
+
+/*
+ * Live-server tests: a real Paper 26.3 server with the plugin installed, driven by bots.
+ *
+ *     TEST_TIMEOUT=90000 ./gradlew plugwrightTestLocal                      every spec
+ *     TEST_TIMEOUT=90000 ./gradlew plugwrightTestLocal -PtestFiles=basics   one file
+ *     ./gradlew plugwrightRunServerLocal                                    the server alone
+ *     ./gradlew plugwrightCleanLocal                                        wipe its data
+ *
+ * Never wired into test, check or build: it downloads a server and takes minutes.
+ *
+ * The bots speak 26.1, the newest protocol the bot library knows; ViaVersion and ViaBackwards on
+ * the server translate. The arrangement, and the two fixes below, come from Families.
+ */
+plugwright {
+    testsDir.set(file("src/test/e2e"))
+
+    environments {
+        create("local", LocalMode) {
+            minecraftVersion.set(libs.versions.minecraft.get())
+            // Records agreement to the Minecraft EULA (https://aka.ms/MinecraftEULA).
+            acceptEula.set(true)
+
+            // Not the defaults, nor Families' 25765/25775: another project's test server may be
+            // running on this machine, and two servers on one port fail like test failures do.
+            port.set(25865)
+            rconPort.set(25875)
+
+            // The plugin under test and the companion are staged below, as built.
+            useExternalPluginsOnly.set(true)
+
+            downloadPlugins {
+                val via = libs.versions.viaversion.get()
+                val viaBackwards = libs.versions.viabackwards.get()
+                url("https://hangarcdn.papermc.io/plugins/ViaVersion/ViaVersion/versions/$via/PAPER/ViaVersion-$via.jar")
+                url("https://hangarcdn.papermc.io/plugins/ViaVersion/ViaBackwards/versions/$viaBackwards/PAPER/ViaBackwards-$viaBackwards.jar")
+            }
+
+            writeFiles {
+                file("plugins/PocketShulker.jar", layout.buildDirectory.file("libs/$pluginJarName").get().asFile)
+                file("plugins/PocketShulkerTest.jar", layout.buildDirectory.file("e2e/PocketShulkerTest.jar").get().asFile)
+            }
+
+            plugins {
+                local("bots-26-1")
+            }
+        }
+    }
+}
+
+// Plugwright registers its tasks late, so match by name instead of tasks.named(...).
+tasks.matching { it.name == "plugwrightProvisionLocal" }.configureEach {
+    dependsOn(tasks.jar, e2ePluginJar)
+}
+
+// Two things plugwright 3.0.0 gets wrong for this server, put right before every start.
+tasks.matching { it.name == "plugwrightTestLocal" || it.name == "plugwrightRunServerLocal" }.configureEach {
+    val runDir = layout.projectDirectory.dir("src/test/e2e/generated/local/run")
+    val minecraft = libs.versions.minecraft.get()
+    val paperBuild = libs.versions.plugwright.paper.build.get()
+    val paperSha256 = libs.versions.plugwright.paper.sha256.get()
+
+    doFirst {
+        // 1. It downloads the oldest build of a version, an alpha for 26.3. The build named in
+        //    the catalog replaces it, checked against its sha256. The build number is kept
+        //    beside the jar so the download happens once per build.
+        val marker = runDir.file(".paper-build").asFile
+        if (!marker.exists() || marker.readText() != paperBuild) {
+            val build = JsonSlurper().parse(
+                URI("https://fill.papermc.io/v3/projects/paper/versions/$minecraft/builds/$paperBuild").toURL()
+            ) as Map<*, *>
+            val download = ((build["downloads"] as Map<*, *>)["server:default"] as Map<*, *>)["url"] as String
+            logger.lifecycle("Replacing the test server with Paper $minecraft build $paperBuild")
+
+            val fetched = temporaryDir.resolve("paper-$minecraft-$paperBuild.jar")
+            URI(download).toURL().openStream().use { input ->
+                fetched.outputStream().use { output -> input.copyTo(output) }
+            }
+            val sha256 = MessageDigest.getInstance("SHA-256").digest(fetched.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            check(sha256 == paperSha256) {
+                "Paper $minecraft build $paperBuild has sha256 $sha256, not the $paperSha256 in the version catalog."
+            }
+            fetched.copyTo(runDir.file("server.jar").asFile, overwrite = true)
+            marker.writeText(paperBuild)
+        }
+
+        // 2. Paper 26.3 turns the whitelist on in the server.properties it writes, and the bots
+        //    are strangers with new names every run. Plugwright has no setting for it.
+        val properties = runDir.file("server.properties").asFile
+        if (properties.exists()) {
+            val kept = properties.readLines().filterNot { it.startsWith("white-list=") || it.startsWith("enforce-whitelist=") }
+            properties.writeText((kept + listOf("white-list=false", "enforce-whitelist=false")).joinToString("\n", postfix = "\n"))
+        }
     }
 }

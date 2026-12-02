@@ -10,6 +10,16 @@ mockito = "5.25.0"
 checkstyle = "14.5.0"
 run-paper = "3.0.2"
 
+# Live-server tests. The test server runs this Paper build of `minecraft` above, the one the
+# plugin compiles against, and its jar must have this sha256. Plugwright on its own downloads
+# the oldest build of a version, which for 26.3 is an alpha. To move to a newer build, change
+# all three: https://fill.papermc.io/v3/projects/paper/versions/26.3/builds lists them.
+plugwright = "3.0.0"
+plugwright-paper-build = "273"
+plugwright-paper-sha256 = "2279e4e07120679c8847eee24565b37494b8189b7fd9f33767a3757f2f041364"
+viaversion = "5.12.3"
+viabackwards = "5.12.3"
+
 [libraries]
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper-api" }
 annotations = { module = "org.jetbrains:annotations", version.ref = "annotations" }
@@ -20,3 +30,4 @@ mockito-core = { module = "org.mockito:mockito-core", version.ref = "mockito" }
 
 [plugins]
 run-paper = { id = "xyz.jpenilla.run-paper", version.ref = "run-paper" }
+plugwright = { id = "io.github.drownek.plugwright", version.ref = "plugwright" }
