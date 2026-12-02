@@ -13,7 +13,14 @@ plugins {
 // situations. Built into its own jar and staged onto the test server. Never shipped.
 val e2ePlugin: SourceSet by sourceSets.creating
 
+// Mockito instruments classes through an agent. Attaching it at runtime is deprecated and
+// prints a JVM warning on every run, so it is passed to the test JVM up front instead.
+val mockitoAgent: Configuration by configurations.creating
+
 dependencies {
+    mockitoAgent(libs.mockito.core) {
+        isTransitive = false
+    }
     compileOnly(libs.paper.api)
     // compileOnly is not on the test runtime classpath; a test touching Bukkit types fails at
     // discovery without this.
@@ -44,6 +51,14 @@ tasks {
 
     runServer {
         minecraftVersion(libs.versions.minecraft.get())
+    }
+
+    test {
+        jvmArgumentProviders.add(CommandLineArgumentProvider { listOf("-javaagent:${mockitoAgent.asPath}") })
+        // Mockito's inline mock maker appends to the bootstrap classpath, which makes the JVM
+        // warn that class-data sharing is limited. Sharing only speeds up startup; turning it off
+        // for the test JVM keeps the output clean.
+        jvmArgs("-Xshare:off")
     }
 }
 
