@@ -68,7 +68,8 @@ Opening, in this order:
 3. On the item: remove the `CONTAINER` component, add the item tag `pocketshulker:session` with
    the session id, and put the item back in the same hand.
 4. Write the escrow (session id and contents) to the player's PDC.
-5. Create the view: `Bukkit.createInventory(null, InventoryType.SHULKER_BOX, title)`. The title is
+5. Create the view: `Bukkit.createInventory(holder, InventoryType.SHULKER_BOX, title)`, where
+   `holder` is a new `BoxView`, a private holder that marks the inventory as a box window. The title is
    the item's `CUSTOM_NAME` if set, otherwise `Component.translatable("container.shulkerBox")`.
    Then set its contents.
 6. Register the session.
@@ -104,13 +105,31 @@ click and by shift-click.
   - `PlayerSwapHandItemsEvent`, `PlayerItemHeldEvent`, `PlayerInteractEvent` and
     `PlayerInteractEntityEvent` are cancelled outright. They only arrive while a container is open
     from a modified client or through raw packets, and cancelling `PlayerInteractEvent` also stops
-    the box being placed as a block.
+    the box being placed as a block;
+  - `PlayerPickItemEvent` is cancelled outright: pick block and pick entity move hotbar items
+    server-side through this event alone.
+- **Window guards.** Unlike the locks, these follow the window, not the session: a `BoxView`
+  window is recognised by its holder even after its session has ended.
+  - `InventoryOpenEvent` for a box window is cancelled unless it is that player's live session
+    opening it, so another plugin cannot show a box window to a second player, and a retired
+    window cannot be reopened.
+  - `InventoryClickEvent` and `InventoryDragEvent` into a box window with no live session are
+    cancelled, so nothing put into a retired window is lost with it.
+
+  Prompted by `ParadauxIO/hibernia-framework@25e42d6`, which fixed item extraction from menu
+  windows whose protection was tied to a session the window outlived.
 
 ### Ending a session
 
 A session ends exactly once. It is removed from the registry before anything else happens, so a
 second trigger (for example close after death) finds nothing to do. That one rule is what makes
 the order of server events not matter.
+
+Ending a session **moves** the contents out of the window, leaving it empty, rather than copying
+them. A session can end while its window stays open: a death that another plugin cancels after
+PocketShulker handled it. With the contents copied, that window still held them while they were
+already back in the box, and taking them out duplicated them; a live test reproduced it (256
+items counted of 192) before the fix.
 
 | Trigger | Where the contents go |
 | --- | --- |
@@ -172,7 +191,8 @@ subpackages.
 | `PocketShulkerPlugin` | `JavaPlugin` | Wiring: keys, `BoxSessions`, the listener, the sync task. `onDisable` ends every session. |
 | `BoxItems` | `final` utility | On an item: `isOpenable`, `contents`, `setContents`, `sessionTag`, `setSessionTag`, `clearSessionTag`. |
 | `Escrow` | `final` class over a `NamespacedKey` pair | On a player's PDC: `write(player, id, contents)`, `read(player)` returning a nullable `Escrow.Entry`, `clear(player)`. Contents are `ItemStack.serializeItemsAsBytes`. |
-| `Session` | record | `(UUID id, UUID player, Inventory view)` |
+| `Session` | record | `(UUID id, UUID player, Inventory view, ItemStack[] escrowed)`: `escrowed` is what was last written to the escrow per slot |
+| `BoxView` | `InventoryHolder` | Marks a box window, so the window guards recognise it after its session ends |
 | `Sessions` | `final` class | The registry: `start(Session)` returns false if one exists; `end(UUID player)` removes and returns it, `null` the second time; `get`; `all`. No Bukkit calls, so it is unit-tested. |
 | `BoxSessions` | `final` class | `open(Player, EquipmentSlot)`, `syncAll()`, `endOnClose(Player)`, `endOnDeath(PlayerDeathEvent)`, `recover(Player)`, `endAll()`. Holds the restore rules. |
 | `PocketShulkerListener` | `Listener` | Reads events, calls `BoxSessions`, applies the locks. `static boolean movesBox(...)` is the pure click decision. |
@@ -373,5 +393,9 @@ Thin, by necessity: `ItemStack` needs a running server, and MockBukkit is not us
   rewriting the player's inventory, the same hazard as with any container; it is documented, not
   defended against.
 - **Another plugin acting after PocketShulker on a death.** The death handler runs at
-  `MONITOR`; a plugin that cancels the death or rewrites the drops at `MONITOR` after it is
-  outside what any one plugin can coordinate.
+  `MONITOR`. A plugin that cancels the death at `MONITOR` after it cannot cause a duplicate: the
+  window was emptied and refuses clicks (tested, with and without `keepInventory`). Without
+  `keepInventory` the contents were written into the death drops, and whether the server keeps
+  those when the death is cancelled is the server's behaviour, not verified here; at worst they
+  are lost, never duplicated. A plugin that rewrites the drops after `MONITOR` is outside what
+  any one plugin can coordinate.
