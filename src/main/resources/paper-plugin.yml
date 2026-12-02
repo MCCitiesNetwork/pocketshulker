@@ -1,0 +1,12 @@
+name: PocketShulker
+version: "${version}"
+main: com.minecraftcitiesnetwork.pocketshulker.PocketShulkerPlugin
+api-version: "26.3"
+description: Open shulker boxes from your hand, without duplicating anything.
+authors: [Technofied]
+
+# Every permission is declared here with a description and a default.
+permissions:
+  pocketshulker.use:
+    description: Open a shulker box by right-clicking the air with it.
+    default: true
