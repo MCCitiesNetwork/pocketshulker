@@ -13,6 +13,7 @@ import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -21,6 +22,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -55,9 +57,33 @@ public final class PocketShulkerListener implements Listener {
      * returns the contents loose. Each only acts while the player has a box open.
      */
 
+    /** Whether this is a box window that belongs to this player's open session. */
+    private boolean isLiveViewOf(@NotNull HumanEntity player, @NotNull Inventory inventory) {
+        Session session = this.sessions.get(player.getUniqueId());
+        return session != null && session.view() == inventory;
+    }
+
+    /**
+     * A box window can be opened only by its own session, as it starts: never by another player,
+     * and never again once that session has ended.
+     */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onOpen(@NotNull InventoryOpenEvent event) {
+        Inventory inventory = event.getInventory();
+        if (BoxView.isBoxView(inventory) && !isLiveViewOf(event.getPlayer(), inventory)) {
+            event.setCancelled(true);
+        }
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onClick(@NotNull InventoryClickEvent event) {
         HumanEntity player = event.getWhoClicked();
+        Inventory top = event.getView().getTopInventory();
+        if (BoxView.isBoxView(top) && !isLiveViewOf(player, top)) {
+            // A box window whose session has ended: whatever went in would be lost with it.
+            event.setCancelled(true);
+            return;
+        }
         if (!hasSession(player)) {
             return;
         }
@@ -88,7 +114,9 @@ public final class PocketShulkerListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onDrag(@NotNull InventoryDragEvent event) {
-        if (hasSession(event.getWhoClicked()) && isOpenBox(event.getOldCursor())) {
+        Inventory top = event.getView().getTopInventory();
+        if (BoxView.isBoxView(top) && !isLiveViewOf(event.getWhoClicked(), top)
+                || hasSession(event.getWhoClicked()) && isOpenBox(event.getOldCursor())) {
             event.setCancelled(true);
         }
     }

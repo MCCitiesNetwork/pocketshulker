@@ -312,6 +312,80 @@ test('C7: another plugin cancelling the death keeps the session, and nothing is 
     await server.execute('kill @e[type=item]');
 });
 
+for (const keepInventory of [true, false]) {
+    test(`C7: a death cancelled after PocketShulker handled it duplicates nothing (keepInventory ${keepInventory})`, async ({ player, server }) => {
+        const m = marker();
+        await server.execute(`gamerule keep_inventory ${keepInventory}`);
+        await giveBox(server, player, m, 3);
+        await openBox(player);
+        await server.execute('pst misbehave canceldeathlate true');
+        try {
+            await server.execute(`kill ${player.username}`);
+            await sleep(500);
+        } finally {
+            await server.execute('pst misbehave canceldeathlate false');
+            await server.execute('gamerule keep_inventory false');
+        }
+        // The session has ended, but the player lived and the window may still be open: try to
+        // take a stack out of it.
+        if (player.bot.currentWindow) {
+            await click(player, 0, 0, 0);
+            await click(player, 27, 0, 0);
+            closeAny(player);
+        }
+        await sleep(500);
+
+        expect(await count(server, m)).toBeLessThanOrEqual(192);
+        expect(await escrow(server, player)).toBe(false);
+        await server.execute('kill @e[type=item]');
+    });
+}
+
+test('a window whose session has ended accepts nothing, so nothing put in it is lost', async ({ player, server }) => {
+    const m = marker();
+    await server.execute('gamerule keep_inventory true');
+    await giveBox(server, player, m, 3);
+    await give(server, player, 'emerald', 16, m);
+    await openBox(player);
+    // A death cancelled after PocketShulker ended the session leaves the emptied window open.
+    await server.execute('pst misbehave canceldeathlate true');
+    try {
+        await server.execute(`kill ${player.username}`);
+        await sleep(500);
+    } finally {
+        await server.execute('pst misbehave canceldeathlate false');
+        await server.execute('gamerule keep_inventory false');
+    }
+    expect(player.bot.currentWindow?.type).toBe('minecraft:shulker_box');
+
+    // The emeralds (hotbar 1, window slot 55) into the retired window, then shift-clicked in too.
+    await click(player, 55, 0, 0);
+    await click(player, 5, 0, 0);
+    await click(player, 55, 0, 0);
+    await click(player, 55, 0, 1);
+    closeAny(player);
+    await sleep(500);
+
+    expect(await count(server, m)).toBe(192 + 16);
+});
+
+test('another player cannot be shown someone\'s open box window', async ({ player, server, createPlayer }) => {
+    const other = await createPlayer();
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    await ready(server, other);
+    await openBox(player);
+
+    expect(await server.execute(`pst openview ${other.username} ${player.username}`)).toContain('refused');
+    await sleep(250);
+    expect(other.bot.currentWindow?.type).not.toBe('minecraft:shulker_box');
+
+    closeAny(player);
+    await sleep(500);
+    expect(await count(server, m)).toBe(192);
+    expect(await box(server, player, 0)).toEqual({ tagged: false, contents: FULL });
+});
+
 test('C7: another plugin taking the drops leaves the contents on the floor, not lost', async ({ player, server }) => {
     const m = marker();
     await server.execute('gamerule keep_inventory false');

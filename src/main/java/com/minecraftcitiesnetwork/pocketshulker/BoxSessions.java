@@ -164,8 +164,19 @@ public final class BoxSessions {
     public void endIfOpen(@NotNull Player player) {
         Session session = this.sessions.end(player.getUniqueId());
         if (session != null) {
-            restoreToInventory(player, session.id(), session.view().getContents());
+            restoreToInventory(player, session.id(), takeContents(session));
         }
+    }
+
+    /**
+     * Moves the contents out of the view, leaving it empty. A session can end while its window is
+     * still open (a death that another plugin then cancels, for one), and a window that still
+     * held the contents would be a second copy of what just went back into the box.
+     */
+    private static @Nullable ItemStack @NotNull [] takeContents(@NotNull Session session) {
+        ItemStack[] contents = session.view().getContents();
+        session.view().clear();
+        return contents;
     }
 
     /**
@@ -184,7 +195,7 @@ public final class BoxSessions {
         if (session == null) {
             return;
         }
-        ItemStack[] contents = session.view().getContents();
+        ItemStack[] contents = takeContents(session);
         boolean placed = false;
         for (List<ItemStack> list : List.of(event.getDrops(), event.getItemsToKeep())) {
             for (ItemStack item : list) {

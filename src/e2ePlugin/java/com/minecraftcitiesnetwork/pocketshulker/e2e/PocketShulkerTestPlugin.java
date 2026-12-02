@@ -96,6 +96,17 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
                 }
             }
 
+            /**
+             * A plugin that cancels the death after PocketShulker has already handled it: both
+             * listen at MONITOR, and PocketShulker is enabled first, so its handler runs first.
+             */
+            @EventHandler(priority = EventPriority.MONITOR)
+            public void onDeathLate(@NotNull PlayerDeathEvent event) {
+                if (PocketShulkerTestPlugin.this.misbehaving.contains("canceldeathlate")) {
+                    event.setCancelled(true);
+                }
+            }
+
             @EventHandler(priority = EventPriority.HIGHEST)
             public void onDeath(@NotNull PlayerDeathEvent event) {
                 if (PocketShulkerTestPlugin.this.misbehaving.contains("canceldeath")) {
@@ -137,6 +148,11 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             }
             case "item" -> item(player(args[1]), Integer.parseInt(args[2]));
             case "plantescrow" -> plantEscrow(player(args[1]), args[2], Integer.parseInt(args[3]));
+            case "openview" -> {
+                // What an admin inventory viewer might do: show one player's open window to another.
+                Inventory top = player(args[2]).getOpenInventory().getTopInventory();
+                yield player(args[1]).openInventory(top) == null ? "refused" : "opened";
+            }
             case "openchest" -> {
                 player(args[1]).openInventory(Bukkit.createInventory(null, 27, Component.text("pst chest")));
                 yield "ok";

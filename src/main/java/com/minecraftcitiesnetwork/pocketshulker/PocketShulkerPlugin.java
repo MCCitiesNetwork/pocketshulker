@@ -3,6 +3,7 @@ package com.minecraftcitiesnetwork.pocketshulker;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
@@ -23,7 +24,12 @@ public final class PocketShulkerPlugin extends JavaPlugin {
         BoxItems items = new BoxItems(new NamespacedKey(NAMESPACE, "session"));
         Escrow escrow = new Escrow(NAMESPACE);
         BoxSessions boxes = new BoxSessions(sessions, items, escrow,
-                title -> Bukkit.createInventory(null, InventoryType.SHULKER_BOX, title),
+                title -> {
+                    BoxView holder = new BoxView();
+                    Inventory view = Bukkit.createInventory(holder, InventoryType.SHULKER_BOX, title);
+                    holder.bind(view);
+                    return view;
+                },
                 Bukkit::getPlayer, Bukkit::getCurrentTick, getLogger());
         this.boxSessions = boxes;
 

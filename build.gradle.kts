@@ -11,11 +11,11 @@ plugins {
 
 // A test-only companion plugin for the live-server tests: counts items, inspects boxes, forces
 // situations. Built into its own jar and staged onto the test server. Never shipped.
-val e2ePlugin: SourceSet by sourceSets.creating
+val e2ePlugin: SourceSet = sourceSets.create("e2ePlugin")
 
 // Mockito instruments classes through an agent. Attaching it at runtime is deprecated and
 // prints a JVM warning on every run, so it is passed to the test JVM up front instead.
-val mockitoAgent: Configuration by configurations.creating
+val mockitoAgent: Configuration = configurations.create("mockitoAgent")
 
 dependencies {
     mockitoAgent(libs.mockito.core) {
@@ -62,7 +62,7 @@ tasks {
     }
 }
 
-val e2ePluginJar by tasks.registering(Jar::class) {
+val e2ePluginJar = tasks.register<Jar>("e2ePluginJar") {
     from(e2ePlugin.output)
     archiveFileName.set("PocketShulkerTest.jar")
     destinationDirectory.set(layout.buildDirectory.dir("e2e"))
@@ -132,7 +132,7 @@ tasks.matching { it.name == "plugwrightProvisionLocal" }.configureEach {
  *
  * Like the live tests, never wired into build.
  */
-val crashTest by tasks.registering(Exec::class) {
+tasks.register<Exec>("crashTest") {
     group = "verification"
     description = "Crashes and stops the live test server with a box open, and checks the restart."
     dependsOn("plugwrightProvisionLocal", "plugwrightCompileTests")
