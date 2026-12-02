@@ -1,0 +1,303 @@
+# PocketShulker design
+
+**Status:** approved 2026-12-02
+**Target:** Paper 26.3 (`26.3.build.273-stable`), Java 25, Paper only (`paper-plugin.yml`), Folia not supported.
+
+## Goal
+
+A player opens a shulker box item in their hand by right-clicking air, and uses it as if it were
+placed. The box must not be a way to duplicate items: not by any click, packet, disconnect, death,
+crash, or by a way out of the hand that nobody thought of. And it must stay simple.
+
+## The idea: the box is empty while it is open
+
+When a box is opened, its contents are taken out of the item and live only in the open view. The
+item stays where it is, empty, carrying a session tag. When the session ends, the contents go back
+into the tagged box. While the box is open, the view's contents are copied every tick into the
+player's own persistent data, which is saved in the same file and at the same moment as their
+inventory.
+
+Two questions decided this over the alternatives:
+
+- **What happens when the box leaves its slot by a path nobody listed?** (An item frame, an admin
+  inventory editor, a mechanic added in a future version.) Here, the box that leaves is empty, so
+  there is never a second copy of the contents. The worst case is the fallback: the contents go
+  into the player's inventory instead of into the box.
+- **What does a rollback to the last player-data save look like mid-session?** (A crash.) The
+  contents are saved atomically with the inventory, so whatever save is restored, the box tag, the
+  player's inventory and the escrowed contents agree.
+
+### Alternatives considered
+
+- **Keep the contents in the item and resync it after each click.** This was the old plugin's
+  approach. It keeps two live copies, the item and the view, and is safe only if every path that
+  can take the item out of the hand is blocked first. Each new path is a new dupe, and the old
+  plugin's history is a series of patches to that list. Rejected.
+- **Empty the box while it is open, but keep no copy in player data.** Simpler by one class, but a
+  crash while a box is open loses its contents. Rejected. Loss is not a dupe, but losing a full
+  box to a crash is not acceptable either.
+- **Escrow to a plugin file instead of player data.** The file and the player data file are saved
+  at different moments, so a rollback can restore one without the other: a dupe or a loss.
+  Rejected.
+
+## Behaviour
+
+### Opening
+
+A player opens a box when all of these hold:
+
+- the event is a right-click on air (`Action.RIGHT_CLICK_AIR`), and the item in the hand the event
+  names is in `Tag.SHULKER_BOXES`. Right-clicking a block still places the box, as in vanilla;
+- the player has `pocketshulker.use` (default `true`);
+- the player has no open session;
+- the player has no escrow left behind by a crash (see Recovery). This cannot normally happen,
+  because recovery runs on join; the check makes the order not matter;
+- the box is not locked: its block state is `Lockable` and `isLocked()` is false. Paper 26.3's
+  data component API does not expose `minecraft:lock`, so it is read through `BlockStateMeta`;
+- the box has no `CONTAINER_LOOT` component. A box whose loot has not been rolled is refused,
+  rather than reimplementing vanilla's loot unpacking.
+
+`PlayerInteractEvent` for right-clicking air arrives already cancelled, so the handler does not
+use `ignoreCancelled`. It checks `useItemInHand() != Event.Result.DENY` instead, so another plugin
+can still veto it. When the box opens, the event is cancelled.
+
+Opening, in this order:
+
+1. Read the contents from the item's `CONTAINER` component, keeping each item's slot index.
+2. Make a session id (`UUID.randomUUID()`).
+3. On the item: remove the `CONTAINER` component, add the item tag `pocketshulker:session` with
+   the session id, and put the item back in the same hand.
+4. Write the escrow (session id and contents) to the player's PDC.
+5. Create the view: `Bukkit.createInventory(null, InventoryType.SHULKER_BOX, title)`. The title is
+   the item's `CUSTOM_NAME` if set, otherwise `Component.translatable("container.shulkerBox")`.
+   Then set its contents.
+6. Register the session.
+7. `player.openInventory(view)`. If the open fails (another plugin cancelled `InventoryOpenEvent`
+   and the player's open view is not ours), end the session immediately, which puts everything
+   back.
+
+The plugin creates the view, and Paper backs it with a vanilla `ShulkerBoxMenu`, which refuses
+shulker boxes. Nesting a box in a box is prevented by vanilla. Verified on 26.3 build 273, by
+click and by shift-click.
+
+### While open
+
+- **Escrow sync.** A task runs every tick on the main thread. For every open session it writes the
+  view's current contents to the player's escrow. It writes unconditionally, which is simpler than
+  diffing and cheap at 27 slots.
+- **Locks.** None of these is needed to prevent a dupe; that is what emptying the box is for. They
+  keep normal play from ever reaching the fallback. While a player has a session:
+  - `InventoryClickEvent` is cancelled when the click would move the tagged box: the clicked item is
+    the box, the cursor holds it, a `NUMBER_KEY` click's hotbar item is the box, or a
+    `SWAP_OFFHAND` click while the box is in the off hand. The decision is a pure static method,
+    so it can be unit-tested;
+  - `InventoryDragEvent` is cancelled when the dragged cursor item is the box;
+  - `PlayerDropItemEvent` is cancelled when the dropped item is the box;
+  - `PlayerSwapHandItemsEvent`, `PlayerItemHeldEvent`, `PlayerInteractEvent` and
+    `PlayerInteractEntityEvent` are cancelled outright. They only arrive while a container is open
+    from a modified client or through raw packets, and cancelling `PlayerInteractEvent` also stops
+    the box being placed as a block.
+
+### Ending a session
+
+A session ends exactly once. It is removed from the registry before anything else happens, so a
+second trigger (for example close after death) finds nothing to do. That one rule is what makes
+the order of server events not matter.
+
+| Trigger | Where the contents go |
+| --- | --- |
+| `InventoryCloseEvent` for the session's view (any reason: close, quit, kick, another inventory opened, death after the death event) | **Restore** into the player's inventory |
+| `PlayerDeathEvent` | **Restore** into the death drops, or into the kept items under `keepInventory` |
+| `PlayerQuitEvent` with the session still registered | **Restore**. A fallback: on 26.3 close fires before quit |
+| Plugin disable | `closeInventory()` for each session's player, which ends it through the close event; then a direct restore for anything left |
+
+**Restore**, given the session id, the contents and where to look:
+
+1. Find every item, in the places looked at, that carries this session's tag.
+2. Into the first of them whose `CONTAINER` is empty, write the contents. Leave the component
+   unset when every slot is empty, so a box that was new stays without one.
+3. Remove the tag from all of them. Two tagged items can exist only through creative-mode
+   cloning, and the clone stays empty.
+4. If none was found, add the contents to the player's inventory with `addItem`. Drop what does
+   not fit at the player's location. On death, add it to the drops list instead.
+5. Clear the player's escrow.
+
+Where to look:
+
+- **Inventory:** every slot of `PlayerInventory` by index, including armour and off hand, through
+  `getItem(i)` and `setItem(i, item)`, plus the cursor.
+- **Death:** `PlayerDeathEvent.getDrops()`, and `getItemsToKeep()` when `getKeepInventory()` is
+  true.
+
+**Why death is handled in the death event.** On 26.3 build 273, `PlayerDeathEvent` fires first,
+with the view still open and the drops already copied out of the inventory. The close event fires
+afterwards, while the inventory still holds items that are about to be cleared. Restoring on close
+after a death would write the contents into an inventory that is then wiped, and they would be
+lost. Observed with a probe plugin. A live test pins it.
+
+**Why quit can rely on the close event.** On 26.3 build 273, close fires before quit, and a PDC
+write made in the close handler is in the saved player data after rejoining. The restored box is
+therefore what gets saved. Observed with a probe plugin. A live test pins it.
+
+### Recovery
+
+On `PlayerJoinEvent`, if the player has an escrow, a previous session never ended: the server
+crashed or was killed while a box was open. Restore it, looking in the inventory, which is
+exactly the close path.
+
+### No residue
+
+After a session ends normally, the box is exactly what it was, plus whatever the player changed
+inside it. The tag is removed, and an emptied PDC must leave no empty `custom_data` behind. A live
+test compares item components before and after for a new box, a named box and a full box. A tag
+remains only in two cases. If a crash happened while the box was open, recovery removes it on
+join. If the box left the player's inventory by an unlisted path, it is removed the next time
+that box is opened. In both cases the tag is inert and the box holds no contents.
+
+## Architecture
+
+Package `com.minecraftcitiesnetwork.pocketshulker`. It is one feature, so there are no
+subpackages.
+
+| Type | Kind | Responsibility |
+| --- | --- | --- |
+| `PocketShulkerPlugin` | `JavaPlugin` | Wiring: keys, `BoxSessions`, the listener, the sync task. `onDisable` ends every session. |
+| `BoxItems` | `final` utility | On an item: `isOpenable`, `contents`, `setContents`, `sessionTag`, `setSessionTag`, `clearSessionTag`. |
+| `Escrow` | `final` class over a `NamespacedKey` pair | On a player's PDC: `write(player, id, contents)`, `read(player)` returning a nullable `Escrow.Entry`, `clear(player)`. Contents are `ItemStack.serializeItemsAsBytes`. |
+| `Session` | record | `(UUID id, UUID player, Inventory view)` |
+| `Sessions` | `final` class | The registry: `start(Session)` returns false if one exists; `end(UUID player)` removes and returns it, `null` the second time; `get`; `all`. No Bukkit calls, so it is unit-tested. |
+| `BoxSessions` | `final` class | `open(Player, EquipmentSlot)`, `syncAll()`, `endOnClose(Player)`, `endOnDeath(PlayerDeathEvent)`, `recover(Player)`, `endAll()`. Holds the restore rules. |
+| `PocketShulkerListener` | `Listener` | Reads events, calls `BoxSessions`, applies the locks. `static boolean movesBox(...)` is the pure click decision. |
+
+Only the plugin class uses `Bukkit` or `getServer()`. Everything else gets what it needs through
+its constructor: the `Logger`, the `NamespacedKey`s, and `Sessions`.
+
+### Data
+
+- Item tag: `pocketshulker:session`, `STRING`, the session id.
+- Player escrow: `pocketshulker:escrow_session`, `STRING`, and `pocketshulker:escrow_items`,
+  `BYTE_ARRAY`. Both are written and cleared together.
+
+### Logging
+
+- **Fallback restore** (no tagged box found): `WARNING`, naming the player and the session id.
+  This is the signal that something took a box out by an unlisted path.
+- **Recovery on join:** `WARNING`. A crash happened mid-session.
+- Nothing logged on the normal path.
+
+## Conventions that apply
+
+- `code-style`: imports, nullability annotations, records, constructor wiring, the plugin logger,
+  Checkstyle and `.editorconfig`.
+- `testing` and `live-server-testing`: both requested.
+- `threading`: everything runs on the main thread, including the sync task. There is no IO apart
+  from PDC writes, which are in memory.
+- `commands`: only the test-only companion plugin has commands. PocketShulker has none.
+- Not applicable: `configuration` (no config), `localisation` (no player-facing text), `database`,
+  `currency`, `modules`. `release` only for the version in `gradle.properties`.
+
+The permission node is `pocketshulker.use`, default `true`, declared with a description.
+
+## Build
+
+A single Gradle project, from the playbook's single-project template:
+
+- a `buildSrc` convention `pocketshulker-conventions`, all versions in `gradle/libs.versions.toml`,
+  the version in `gradle.properties`, Checkstyle and `.editorconfig`, `run-paper`;
+- Gradle 9.6.1, as in Families, where plugwright 3.0.0 is proven;
+- no Shadow and no relocation convention: nothing is bundled. The playbook's relocation rule exists
+  for bundled libraries, and there are none.
+
+Live-server tests live in the same project. This is a departure from Families, which uses an `e2e`
+module, mainly because its server needs a newer Java than its build does. Here both are on 25.
+
+## Testing
+
+### Live-server tier: plugwright
+
+From Families: `LocalMode` at 26.3; the Paper build pinned in the catalog and checked by sha256
+(plugwright alone downloads the oldest 26.3 build, an alpha); the whitelist forced off;
+ViaVersion and ViaBackwards on the server; and a runner plugin that connects bots as 26.1 clients
+and sends `tick_end` after each movement packet, because 26.3 kicks clients that do not.
+Spiked on 2026-12-02: a 26.1 bot and a 1.21.11 bot joined 26.3 build 273, and window clicks and
+raw packets reached the server. Ports 25865 and 25875, so the tests do not collide with Families'
+test server.
+
+**Companion plugin** (test only, source set `e2ePlugin`, staged into the test server, never
+shipped). Commands, answered over RCON in plain text:
+
+- `pst count <player> <marker>` counts items whose `custom_data` has `pst:"<marker>"`, wherever
+  they are: the player's inventory and cursor, their open top inventory, their ender chest, and
+  item entities in every world. Items inside shulker `CONTAINER` and `BUNDLE_CONTENTS` components
+  are counted recursively. This is the **conservation oracle**.
+- `pst box <player> <slot>` prints the contents of the box in that inventory slot, as
+  `slot:material:count` entries, and whether it carries the session tag.
+- `pst escrow <player>` reports whether the player has an escrow.
+- `pst openchest <player>` opens a plugin chest inventory over whatever is open.
+- `pst halt` calls `Runtime.getRuntime().halt(1)`: a crash, with no save and no shutdown hooks.
+
+**Rule for every dupe spec:** mark the test items with a fresh marker, take `count` before, run
+the action, wait for the server, take `count` after, and the two must be equal. Each spec also
+checks where the contents ended up (`pst box`). Creative mode is excluded, because a creative
+client can create items legitimately.
+
+Spec files under `src/test/e2e/tests/`:
+
+- `basics.spec.ts`: open, put in, take out, close, reopen; opened from either hand; the title is
+  the custom name; no residue (components identical) for a new box, a named box and a full box;
+  refused boxes (locked, unrolled loot, no permission); right-clicking a block places the box.
+- `clicks.spec.ts`: every click mode, 0 to 6, against the open box and against its contents:
+  pickup, shift, number key into and out of the box's slot, off-hand swap (button 40), clone,
+  throw (Q and Ctrl+Q, inside and outside the window), drag, double-click collect; and nesting a
+  box in a box.
+- `packets.spec.ts`: raw packets while a box is open: drop item, swap hands, held slot change,
+  use item, use item on a block, interact with an entity (an item frame and an armour stand),
+  a second open, window clicks with a stale window id and a stale state id, and a click after
+  close. Cheat-client cases too: a burst of 100 clicks with no waiting, 20 open requests in a
+  row, a click whose carried item and changed slots are forged, slot numbers out of range, and
+  a close for a window that was never opened. The server's inventory code is authoritative and
+  the contents exist in one place only, so a desynced client can only confuse its own display.
+  These tests check that this holds.
+- `endings.spec.ts`: close; quit; quit in the same tick as a click; kick; death with and without
+  `keepInventory`; another inventory forced open; teleport and world change; gamemode change; the
+  plugin disabled through server stop and start.
+- `edges.spec.ts`: a full inventory on the fallback restore; the box removed by `/clear` and by
+  `/item replace` while open; bundles inside the box; two players at once; 50 open, move, close
+  cycles in a row.
+- `crash.spec.ts`: open, move items, wait two ticks, `save-all flush`, `pst halt`, restart, rejoin:
+  the contents are in the box and conservation holds. If plugwright cannot restart its server
+  inside a run, this becomes a scripted Gradle task. If that is not possible either, it moves to
+  Known limitations and is not faked.
+
+### Unit tier: JUnit 5
+
+Thin, by necessity: `ItemStack` needs a running server, and MockBukkit is not used.
+
+- `PluginDescriptorTest`: the main class, version expansion, and the permission declared with a
+  default and a description.
+- `SessionsTest`: one session per player, ending is once only, `all` reflects what is open. The
+  `Inventory` in a session is a Mockito mock, because the interface is too large to fake.
+- `MovesBoxTest`: the click decision for every `ClickType` against each place the box can be.
+
+## Error handling
+
+- Opening throws nothing to the player. A box that cannot be opened is simply not opened, and the
+  click does what vanilla does.
+- No exception is caught on the restore path. If one were thrown mid-restore, the escrow is still
+  in place and the next join recovers it. Escrow is cleared last for exactly this reason.
+
+## Known limitations
+
+- **Tick order at autosave.** The escrow sync runs at the start of a tick, through the scheduler
+  heartbeat, and packets are handled between ticks. So a click's result should reach the escrow
+  before that tick's autosave. Not observed. If it were wrong, a crash right after an autosave
+  that fell between a click and the next sync could roll the escrow back one click. Accepted: it
+  needs a crash at one exact tick.
+- **Creative mode** is out of scope for conservation. A creative client can create any item.
+- **Bots are not 26.3 clients.** They speak 26.1 through ViaBackwards. Server-side logic is what is
+  under test, but a translation quirk could hide or cause a failure that a real 26.3 client would
+  not see.
+- **Inventory-sync plugins** (cross-server) must sync player PDC for crash recovery to follow the
+  player. Within one server, nothing extra is needed.
+- **Residual tags** remain only as described under No residue. They are inert.
+- **An unrolled loot table and vanilla locks** are refused, not supported.
