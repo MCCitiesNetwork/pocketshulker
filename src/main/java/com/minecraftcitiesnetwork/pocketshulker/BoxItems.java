@@ -5,6 +5,7 @@ import io.papermc.paper.datacomponent.item.ItemContainerContents;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import io.papermc.paper.persistence.PersistentDataContainerView;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Tag;
 import org.bukkit.block.Lockable;
@@ -108,13 +109,25 @@ public final class BoxItems {
         box.setData(DataComponentTypes.CONTAINER, ItemContainerContents.containerContents(list));
     }
 
-    /** The session an open box belongs to, or null for any other item. */
+    /**
+     * The session an open box belongs to, or null for any other item, including one whose tag is
+     * not a session id at all. Never throws: a command or another plugin can put anything under
+     * this key, and a restore that threw part way through left the escrow behind to be handed
+     * out a second time on the next join.
+     */
     public @Nullable UUID sessionTag(@Nullable ItemStack item) {
         if (!isBox(item)) {
             return null;
         }
-        String tag = item.getPersistentDataContainer().get(this.sessionKey, PersistentDataType.STRING);
-        return tag == null ? null : UUID.fromString(tag);
+        PersistentDataContainerView data = item.getPersistentDataContainer();
+        if (!data.has(this.sessionKey, PersistentDataType.STRING)) {
+            return null;
+        }
+        try {
+            return UUID.fromString(data.get(this.sessionKey, PersistentDataType.STRING));
+        } catch (IllegalArgumentException notASessionId) {
+            return null;
+        }
     }
 
     public void setSessionTag(@NotNull ItemStack box, @NotNull UUID session) {

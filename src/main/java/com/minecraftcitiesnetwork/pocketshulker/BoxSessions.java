@@ -83,10 +83,19 @@ public final class BoxSessions {
 
         ItemStack[] contents = BoxItems.contents(box);
         UUID id = UUID.randomUUID();
-        BoxItems.setContents(box, new ItemStack[BoxItems.SIZE]);
-        this.items.setSessionTag(box, id);
-        inventory.setItem(hand, box);
-        this.escrow.write(player, id, contents);
+        ItemStack original = box.clone();
+        try {
+            this.escrow.write(player, id, contents);
+            BoxItems.setContents(box, new ItemStack[BoxItems.SIZE]);
+            this.items.setSessionTag(box, id);
+            inventory.setItem(hand, box);
+        } catch (RuntimeException failure) {
+            // All or nothing: a half-written escrow with the box still full would be handed out
+            // again on the next join, and an emptied box with half an escrow would lose the rest.
+            inventory.setItem(hand, original);
+            this.escrow.clear(player);
+            throw failure;
+        }
 
         Inventory view = this.views.apply(title(box));
         view.setContents(contents);

@@ -39,6 +39,7 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerQuitEvent;
@@ -107,6 +108,22 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
                 }
             }
 
+            /** A plugin that closes the window in the middle of a drag, before PocketShulker sees it. */
+            @EventHandler(priority = EventPriority.LOWEST)
+            public void onDragEarly(@NotNull InventoryDragEvent event) {
+                if (PocketShulkerTestPlugin.this.misbehaving.contains("closeondrag")) {
+                    event.getWhoClicked().closeInventory();
+                }
+            }
+
+            /** The same, after PocketShulker has seen it. */
+            @EventHandler(priority = EventPriority.MONITOR)
+            public void onDragLate(@NotNull InventoryDragEvent event) {
+                if (PocketShulkerTestPlugin.this.misbehaving.contains("closeondraglate")) {
+                    event.getWhoClicked().closeInventory();
+                }
+            }
+
             @EventHandler(priority = EventPriority.HIGHEST)
             public void onDeath(@NotNull PlayerDeathEvent event) {
                 if (PocketShulkerTestPlugin.this.misbehaving.contains("canceldeath")) {
@@ -148,6 +165,10 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             }
             case "item" -> item(player(args[1]), Integer.parseInt(args[2]));
             case "plantescrow" -> plantEscrow(player(args[1]), args[2], Integer.parseInt(args[3]));
+            case "invsee" -> {
+                // What OpenInv or InvSee++ do: show an admin another player's own inventory.
+                yield player(args[1]).openInventory(player(args[2]).getInventory()) == null ? "refused" : "opened";
+            }
             case "openview" -> {
                 // What an admin inventory viewer might do: show one player's open window to another.
                 Inventory top = player(args[2]).getOpenInventory().getTopInventory();
