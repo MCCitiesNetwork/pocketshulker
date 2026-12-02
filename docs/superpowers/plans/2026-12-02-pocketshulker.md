@@ -522,6 +522,34 @@ public void endAll();                            // disable
     kicked without anything moving;
   - `close_window` for a window id that was never opened, while the box is open: the session
     stays consistent. After a real close, the box is restored once.
+  Research-derived cases, added 2026-12-02 from a sourced survey of other plugins' dupe fixes,
+  hacked-client modules and the Paper and Mojang trackers. The IDs refer to the spec's
+  research table:
+  - A2: three identical boxes with identical contents in hotbar 0, hotbar 1 and the off hand.
+    Open hotbar 0, add an item, close. Only hotbar 0 changes; the other two hash as before.
+  - A4: a box in each hand, one right-click. Exactly one session opens, and the off-hand box
+    hashes as before.
+  - A8: an item picked onto the window-0 cursor, then a raw `use_item` with the box in hand.
+    Close. The cursor item exists exactly once.
+  - A10: raw `use_item_on` at a decorated pot, a shelf and a crafter while open. The box stays
+    in slot 0.
+  - B1: no close packet ever. Walk, pick up items, take damage, `save-all`, change world, then
+    a click on the old window id, then quit. Conservation holds, and the box is restored on
+    rejoin.
+  - B2: in one write loop, `use_item` then a malformed packet that gets the bot kicked; and
+    throw clicks then a socket close. Conservation holds, and no escrow is left after rejoin and
+    a second quit.
+  - B3: a second connection with the same name while the box is open.
+  - B4: `place_recipe` spam until the server kicks the bot (Paper's own spam kick, from the
+    network thread). Rejoin, conservation holds, and the box is untagged.
+  - B5: in one write loop, clicks, close, `use_item` (reopen), clicks, a throw, then a socket
+    close.
+  - D1: `pick_item_from_block` at a placed shulker box and `pick_item_from_entity` while open.
+    The open box stays in its slot. **New lock:** cancel `PlayerPickItemEvent` while a session
+    is open, which none of the existing locks covers.
+  - D2: `place_recipe` for window 0 and for the box's window while open. Nothing moves.
+  - D3: a survival bot sends `set_creative_mode_slot` over the box's slot. It is ignored.
+  - D5: `use_entity` with both `interact` and `interact_at` at an armour stand.
 - [ ] Run both and expect FAIL wherever no lock exists yet.
 - [ ] Implement the locks, as in the spec: `onClick` uses `movesBox` with
   `items.sessionTag(x) != null` for the current item, the cursor, the hotbar item (when
@@ -550,6 +578,26 @@ public void endAll();                            // disable
     conservation per marker.
   - `fifty open, move, close cycles`: alternating one stack in and one out; conservation, and
     the last state matches the moves.
+  Research-derived cases:
+  - A6: the bot sends a "take box slot 0" click every tick while the console kills it, with and
+    without `keepInventory`. Conservation holds.
+  - A11: A opens a box; `/item replace` moves A's tagged, empty box to B; B opens it; A closes,
+    then B closes. A's contents end up with A, and B's box is untagged.
+  - C1: since 1.21.10 a teleport no longer closes the window. Open the box, then: stand in a
+    nether portal (set with `setblock`); stand in an end portal; land an ender pearl thrown
+    before opening; and `/tp` to another world. After each, close and check.
+  - C2: ride a chested donkey and send `player_command` open-inventory while the box is open.
+    Move items in the donkey's window. Conservation holds.
+  - C5: the companion cancels `InventoryOpenEvent` for the box's view (`pst cancelopen`). The
+    right-click restores the box at once, and there is no stack overflow in the log.
+  - C7: the companion cancels `PlayerDeathEvent` at `HIGHEST` (`pst canceldeath`), then the
+    console kills the bot. The session stays open and conservation holds. Separately, the
+    companion empties the drops at `HIGHEST` (`pst cleardrops`). The contents are dropped
+    by the fallback, not lost.
+  - C8: a box of 27 writable books at maximum size. Open, `save-all flush`. The log has no
+    "Failed to save player data".
+  - C10: rerun A6, B2 and the same-tick quit with `/tick rate 2`.
+  - D8: a totem in the off hand, `/damage` to lethal while open, close. Conservation holds.
 - [ ] Run, fix what fails test-first (write the narrow failing case, fix, rerun), and run the
   whole suite.
 - [ ] Run `./gradlew build`.
@@ -568,6 +616,9 @@ public void endAll();                            // disable
     escrow; and the count to equal the count at the save;
   - a second case: take an item out *after* the save, then halt. After restart the state
     equals the save: the box and the inventory agree with each other, nothing is duplicated.
+- [ ] C4: a real `/stop` with the box open, using the same restart path. Spigot reports that
+  `closeInventory()` in `onDisable` fires no close event (SPIGOT-8052), so this exercises
+  `endAll`'s direct restore.
 - [ ] If it cannot, write a Gradle task `crashTest` that drives the same steps: start the
   server, run a one-spec plugwright pass up to the halt, start the server again, and run a
   second pass that checks. If that is not workable either, write the case into Known

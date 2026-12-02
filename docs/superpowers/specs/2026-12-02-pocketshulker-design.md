@@ -269,6 +269,28 @@ Spec files under `src/test/e2e/tests/`:
   inside a run, this becomes a scripted Gradle task. If that is not possible either, it moves to
   Known limitations and is not faked.
 
+### Research-derived cases
+
+On 2026-12-02 a sourced survey covered other portable-shulker and backpack plugins' dupe fixes
+(BetterShulkerBoxes and its rewrite, KrazyShulkers, ShulkerPacks, AxShulkers, Minepacks,
+UltimateInventory, OpenShulk), hacked-client modules (Meteor, LiquidBounce), the Paper and
+Mojang bug trackers, and the 2b2t dupe history. Each technique that can reach this design has a
+test in the plan, Tasks 6 to 8. The ones that changed the design or the code:
+
+- **Items past slot 26** (the component allows up to 255): opening would have lost them. Such
+  boxes are refused.
+- **Stacked boxes** (`max_stack_size`): writing contents back into a stack of N duplicates them
+  N times. Such stacks were already refused, and a test pins it.
+- **Pick block / pick entity** (server-side since 1.21.4): moves hotbar items through
+  `PlayerPickItemEvent`, which no other lock covered. Now cancelled while a box is open.
+- **Teleports no longer close windows** (Paper, since 1.21.10): the session survives a world
+  change and ends at the next close. Tested through portals, pearls and `/tp`.
+
+The ones that cannot reach this design: dispenser, hopper and Folia exploits (a box only opens
+from the hand, and Folia is not supported); chunk- and entity-backed dupes (the view is not
+world-backed); the trident stale-reference dupe (the box is found by its tag, never by
+reference).
+
 ### Unit tier: JUnit 5
 
 Thin, by necessity: `ItemStack` needs a running server, and MockBukkit is not used.
@@ -300,4 +322,13 @@ Thin, by necessity: `ItemStack` needs a running server, and MockBukkit is not us
 - **Inventory-sync plugins** (cross-server) must sync player PDC for crash recovery to follow the
   player. Within one server, nothing extra is needed.
 - **Residual tags** remain only as described under No residue. They are inert.
-- **An unrolled loot table and vanilla locks** are refused, not supported.
+- **An unrolled loot table, vanilla locks, stacks of boxes, and items past slot 26** are
+  refused, not supported.
+- **Admin snapshot restores.** If an inventory rollback or sync plugin puts back a snapshot
+  taken before the box was opened while it is still open, the restored box is full and untagged.
+  Closing then finds no tagged box and gives the contents again. That is an administrator
+  rewriting the player's inventory, the same hazard as with any container; it is documented, not
+  defended against.
+- **Another plugin acting after PocketShulker on a death.** The death handler runs at
+  `MONITOR`; a plugin that cancels the death or rewrites the drops at `MONITOR` after it is
+  outside what any one plugin can coordinate.
