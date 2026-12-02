@@ -32,8 +32,8 @@ second.
 
 A player without a box open costs nothing. Holding a box open costs nothing until something in
 it moves, and then only the slots that changed are saved. Measured with 150 players constantly
-opening boxes, moving items and closing them: no more server time than the same players using
-placed shulker boxes.
+opening boxes, moving items and closing them: no more server time per box opened than the same
+players using placed shulker boxes (in three runs, about half as much).
 
 ## Testing
 

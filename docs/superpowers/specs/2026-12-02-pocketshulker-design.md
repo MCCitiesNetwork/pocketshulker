@@ -356,14 +356,27 @@ obliviate-invs, and Geyser's container translation. Tests are in `windows.spec.t
 
 Each must stay within 10 ms of the same server idle.
 
-The last test is 150 players, each looping open, move two stacks, close, on portable boxes and
-then on identical placed boxes. Portable must cost no more than 1 ms a tick over placed.
-Measured on 2026-12-02 (one machine running both the server and the bots):
+The last test is 150 players, each with a box in hand and an identical box placed in front of
+them, looping open, move two stacks out and back, close. It compares **server time per cycle**:
+the tick time above idle, divided by the cycles completed per tick in the same 5-second window.
+Order: a warm-up of both, then placed, portable, portable, placed, with idle measured before
+and after. Portable must be no more than 25% above placed per cycle.
 
-| Players | Idle | Placed boxes | Portable boxes |
+Why per cycle and in that order. The first version compared raw tick time, placed first. It
+showed portable far cheaper (15.5 ms against 45.5 ms in one run), and both of its biases were
+real: the placed phase ran on a server still settling after 150 joins, and the bots completed
+about twice as many portable cycles as placed ones (opening a placed block is slower for them),
+so the two phases did not do the same work. Measured on 2026-12-02 with the corrected test (one
+machine running the server and every bot):
+
+| Run | Idle | Placed, per cycle | Portable, per cycle |
 | --- | --- | --- | --- |
-| 50 | 7.7 ms | 11 ms | 9.6 ms |
-| 150 | 8.8 ms | 23.8 ms | 21.7 ms |
+| 1 | 7.7 ms | 1.53 ms (~297 cycles per 5 s) | 0.83 ms (~608 cycles) |
+| 2 | 8.1 ms | 0.89 ms (~292 cycles) | 0.64 ms (~609 cycles) |
+
+Portable comes out cheaper per cycle, plausibly because a placed box also animates its lid,
+plays its sound to everyone nearby and keeps a block entity. Per-cycle figures swing by about
+half between runs, so the test claims only "no worse than placed".
 
 A player without a box open costs one map lookup per event.
 

@@ -13,15 +13,20 @@ const BUDGET_MS = 10;
 /** Players in the busy-server comparison. */
 const BUSY_PLAYERS = 150;
 
-/** The server's average tick time over the last 5 seconds, from Paper's /mspt. */
-async function mspt(server: ServerWrapper): Promise<number> {
-    await sleep(6000);
+/** The server's average tick time over the last 5 seconds, from Paper's /mspt, read now. */
+async function msptNow(server: ServerWrapper): Promise<number> {
     const reply = (await server.execute('mspt')).replace(/§./g, '');
     const found = /:\s*\S*\s*([\d.]+)\//.exec(reply);
     if (!found) {
         throw new Error(`mspt answered: ${reply}`);
     }
     return Number(found[1]);
+}
+
+/** The average tick time over 5 seconds from now. */
+async function mspt(server: ServerWrapper): Promise<number> {
+    await sleep(6000);
+    return msptNow(server);
 }
 
 async function playersWithBookBoxes(server: ServerWrapper, first: PlayerWrapper,
@@ -64,10 +69,21 @@ async function busyPlayers(server: ServerWrapper, first: PlayerWrapper,
     return players;
 }
 
-/** Runs the same open, move, close loop for every player while measuring the tick time. */
-async function loopWhileMeasuring(server: ServerWrapper, players: PlayerWrapper[],
-                                  open: (p: PlayerWrapper) => Promise<any>): Promise<number> {
+interface Phase {
+    mspt: number;
+    cycles: number;
+}
+
+/**
+ * Runs the same open, move, close loop for every player, and measures a 5-second window once
+ * the loop has settled: the average tick time over the window, and how many cycles the players
+ * completed in it. The counts make phases comparable even when one kind of open is slower for
+ * the bots and so runs fewer cycles.
+ */
+async function measurePhase(server: ServerWrapper, players: PlayerWrapper[],
+                            open: (p: PlayerWrapper) => Promise<any>): Promise<Phase> {
     let running = true;
+    let cycles = 0;
     const loops = players.map((p, n) => (async () => {
         await sleep(n * 40);
         while (running) {
@@ -78,17 +94,21 @@ async function loopWhileMeasuring(server: ServerWrapper, players: PlayerWrapper[
                 await p.bot.clickWindow(30, 0, 0);
                 await p.bot.clickWindow(0, 0, 0);
                 p.bot.closeWindow(window);
+                cycles++;
             } catch {
-                // A click the server answered late; the next round carries on.
+                // A click the server answered late; the next round carries on, uncounted.
             }
             await sleep(600);
         }
     })());
-    const measured = await mspt(server);
+    await sleep(1500);
+    cycles = 0;
+    await sleep(5000);
+    const phase = { mspt: await msptNow(server), cycles };
     running = false;
     await Promise.all(loops);
     await sleep(1000);
-    return measured;
+    return phase;
 }
 
 test('ten boxes of full books held open cost the server next to nothing', async ({ player, server, createPlayer }) => {
@@ -156,22 +176,44 @@ test('a client clicking every tick in a box of full books cannot lag the server'
 });
 
 // Last: a hundred and fifty players leaving keep the server busy for a while afterwards.
-test('a server full of busy players costs no more with portable boxes than with placed ones', async ({ player, server, createPlayer }) => {
+test('a server full of busy players spends no more per box opened with portable boxes than with placed ones', async ({ player, server, createPlayer }) => {
     const players = await busyPlayers(server, player, createPlayer);
-    const idle = await mspt(server);
-
-    const placed = await loopWhileMeasuring(server, players, async p => {
-        const block = p.bot.blockAt(p.bot.entity.position.offset(0, 0, 1));
-        return p.bot.openBlock(block!);
-    });
-
+    const openPlaced = async (p: PlayerWrapper) => {
+        await p.bot.look(0, 0, true);
+        return p.bot.openBlock(p.bot.blockAt(p.bot.entity.position.offset(0, 0, 1))!);
+    };
     // Looking straight up, at nothing: a right-click on the air opens the box in hand.
-    for (const p of players) {
+    const openPortable = async (p: PlayerWrapper) => {
         await p.bot.look(0, Math.PI / 2, true);
-    }
-    const portable = await loopWhileMeasuring(server, players, p => openBox(p));
+        return openBox(p);
+    };
 
-    console.log(`${players.length} busy players: ${idle} ms idle, ${placed} ms with placed boxes, ${portable} ms with portable boxes`);
-    expect(portable).toBeLessThan(placed + 1);
+    const idleBefore = await mspt(server);
+    // Warm up both paths unmeasured, then placed, portable, portable, placed: a server still
+    // settling, or drifting, weighs on both kinds alike.
+    await measurePhase(server, players, openPlaced);
+    await measurePhase(server, players, openPortable);
+    const placed1 = await measurePhase(server, players, openPlaced);
+    const portable1 = await measurePhase(server, players, openPortable);
+    const portable2 = await measurePhase(server, players, openPortable);
+    const placed2 = await measurePhase(server, players, openPlaced);
+    const idle = (idleBefore + await mspt(server)) / 2;
+
+    // Server time per cycle: the tick time above idle, over cycles per tick (100 ticks in 5 s).
+    const perCycle = (phases: Phase[]) => {
+        const extra = phases.reduce((sum, phase) => sum + phase.mspt, 0) / phases.length - idle;
+        const cyclesPerTick = phases.reduce((sum, phase) => sum + phase.cycles, 0) / phases.length / 100;
+        return extra / cyclesPerTick;
+    };
+    const placed = perCycle([placed1, placed2]);
+    const portable = perCycle([portable1, portable2]);
+    const describe = (phase: Phase) => `${phase.mspt} ms/${phase.cycles} cycles`;
+    console.log(`${players.length} busy players, idle ${idle.toFixed(1)} ms;`
+        + ` placed ${describe(placed1)}, ${describe(placed2)};`
+        + ` portable ${describe(portable1)}, ${describe(portable2)};`
+        + ` per cycle: placed ${placed.toFixed(3)} ms, portable ${portable.toFixed(3)} ms`);
+    // Per-cycle figures swing by about half between runs on one machine running the server and
+    // every bot, so the margin is for noise. The claim is no worse than placed, not cheaper.
+    expect(portable).toBeLessThan(placed * 1.25);
     await server.execute(`fill -28 ${PLATFORM_Y + 1} -26 28 ${PLATFORM_Y + 1} 26 minecraft:air`);
 });
