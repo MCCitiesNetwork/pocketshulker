@@ -1,5 +1,7 @@
 package com.minecraftcitiesnetwork.pocketshulker;
 
+import io.papermc.paper.event.player.PlayerPickItemEvent;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
@@ -8,12 +10,20 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 
 /** Turns events into {@link BoxSessions} calls. */
 public final class PocketShulkerListener implements Listener {
@@ -22,11 +32,86 @@ public final class PocketShulkerListener implements Listener {
     static final String USE_PERMISSION = "pocketshulker.use";
 
     private final Sessions sessions;
+    private final BoxItems items;
     private final BoxSessions boxSessions;
 
-    public PocketShulkerListener(@NotNull Sessions sessions, @NotNull BoxSessions boxSessions) {
+    public PocketShulkerListener(@NotNull Sessions sessions, @NotNull BoxItems items, @NotNull BoxSessions boxSessions) {
         this.sessions = sessions;
+        this.items = items;
         this.boxSessions = boxSessions;
+    }
+
+    private boolean hasSession(@NotNull HumanEntity player) {
+        return this.sessions.get(player.getUniqueId()) != null;
+    }
+
+    private boolean isOpenBox(@Nullable ItemStack item) {
+        return this.items.sessionTag(item) != null;
+    }
+
+    /*
+     * The locks. None of them is what prevents duplication: the open box is empty, so it can go
+     * anywhere. They keep the box where it is, so ordinary play never needs the fallback that
+     * returns the contents loose. Each only acts while the player has a box open.
+     */
+
+    @EventHandler(ignoreCancelled = true)
+    public void onClick(@NotNull InventoryClickEvent event) {
+        HumanEntity player = event.getWhoClicked();
+        if (!hasSession(player)) {
+            return;
+        }
+        int hotbar = event.getHotbarButton();
+        if (movesBox(event.getClick(),
+                isOpenBox(event.getCurrentItem()),
+                isOpenBox(event.getCursor()),
+                hotbar >= 0 && isOpenBox(player.getInventory().getItem(hotbar)),
+                isOpenBox(player.getInventory().getItemInOffHand()))) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onDrag(@NotNull InventoryDragEvent event) {
+        if (hasSession(event.getWhoClicked()) && isOpenBox(event.getOldCursor())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onDrop(@NotNull PlayerDropItemEvent event) {
+        if (hasSession(event.getPlayer()) && isOpenBox(event.getItemDrop().getItemStack())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onSwapHands(@NotNull PlayerSwapHandItemsEvent event) {
+        if (hasSession(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onHeldItem(@NotNull PlayerItemHeldEvent event) {
+        if (hasSession(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInteractEntity(@NotNull PlayerInteractEntityEvent event) {
+        if (hasSession(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** Pick block and pick entity move hotbar items server-side, through this event alone. */
+    @EventHandler(ignoreCancelled = true)
+    public void onPickItem(@NotNull PlayerPickItemEvent event) {
+        if (hasSession(event.getPlayer())) {
+            event.setCancelled(true);
+        }
     }
 
     /**

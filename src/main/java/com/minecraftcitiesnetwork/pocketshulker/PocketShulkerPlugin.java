@@ -21,7 +21,7 @@ public final class PocketShulkerPlugin extends JavaPlugin {
                 Bukkit::getPlayer, getLogger());
         this.boxSessions = boxes;
 
-        getServer().getPluginManager().registerEvents(new PocketShulkerListener(sessions, boxes), this);
+        getServer().getPluginManager().registerEvents(new PocketShulkerListener(sessions, items, boxes), this);
         // Every tick, so the escrow is never more than a tick behind the open window.
         getServer().getScheduler().runTaskTimer(this, boxes::syncAll, 1L, 1L);
         // Players already online when the plugin is enabled never fire a join for it.
