@@ -329,6 +329,24 @@ from the hand, and Folia is not supported); chunk- and entity-backed dupes (the 
 world-backed); the trident stale-reference dupe (the box is found by its tag, never by
 reference).
 
+### Research, second pass: plugin-made windows
+
+A second survey covered the bugs GUI and menu frameworks fixed in plugin-created inventories:
+Hibernia, InventoryFramework, InvUI, AnvilGUI, triumph-gui, SmartInvs, canvas, FastInv,
+obliviate-invs, and Geyser's container translation. Tests are in `windows.spec.ts` and
+`edges.spec.ts`. Results:
+
+| Gap | Result |
+| --- | --- |
+| A session ending while its window stays open (a death another plugin cancels after us) | **Dupe found and fixed.** Ending a session now moves the contents out of the window. |
+| Clicks into a window whose session ended | **Loss found and fixed.** Such windows refuse clicks and drags. |
+| Opening a box window for another player | **Fixed.** Only a window's own session may open it. |
+| Another box carrying a malformed session tag | **Dupe found and fixed.** The tag reader threw part way through a restore, leaving the escrow to be handed out again on join. It now treats anything that is not a session id as no tag. |
+| A failure part way through opening | **Fixed.** Opening is all or nothing: on any exception, the original box is put back and the escrow cleared. |
+| Another plugin closing the window inside a drag, before or after us | Tested; nothing lost. Predicted from Paper's code, not borne out on the server. |
+| An admin taking the box out through an inventory viewer (OpenInv style) | Tested. The admin gets the empty box; the contents stay with the player. |
+| Creative slot writes while a box is open | Tested. Refused before PocketShulker's lock is reached. |
+
 ### Scale
 
 `scale.spec.ts`, last in the run:
@@ -368,6 +386,20 @@ Thin, by necessity: `ItemStack` needs a running server, and MockBukkit is not us
 
 ## Known limitations
 
+- **A save between a click and the next tick, then a crash.** The escrow is brought up to date
+  at the start of the tick after a click, because a click event fires before the click is applied
+  and Paper has no event after it. Autosave runs inside a tick, after that sync, so it never sees
+  a stale escrow. A save requested between ticks can: the console's `save-all`, or another plugin
+  calling `Player#saveData()`, landing after a click and before the next tick. If the server then
+  crashes before the next save, recovery restores the escrow as it was one click earlier, which
+  duplicates or loses that one click's items. It needs a between-ticks save and a crash in the
+  same tick. Paper has no player-save event to sync on, so this is accepted rather than closed.
+- **Creative players: a refused slot write leaves the window's close unanswered.** After a
+  creative client's slot write is refused while a box is open, the server no longer acts on that
+  client's close packet for the box's window (observed through ViaBackwards with a 26.1 bot;
+  whether a 26.3 client sees the same is not established). The session stays open, with the
+  contents safe in the window and the escrow, until it ends some other way: quit, death,
+  another inventory opening, plugin disable. Nothing is duplicated or lost; tested.
 - **Change tracking assumes only clicks and drags change a window.** That holds for a player's
   own view of a plugin-created inventory: nothing else in vanilla can reach it. If another
   plugin wrote into the view directly, the escrow would lag until the player's next click. That
