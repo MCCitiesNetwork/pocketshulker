@@ -122,8 +122,35 @@ tasks.matching { it.name == "plugwrightProvisionLocal" }.configureEach {
     dependsOn(tasks.jar, e2ePluginJar)
 }
 
+/*
+ * Crash and stop tests: a crash (`pst halt`) or a real `stop` with a box open, then a restart.
+ * Plugwright cannot restart its server inside a run, so a script drives the same staged server
+ * directory instead. Run it after plugwrightTestLocal has run at least once, which writes the
+ * server's configuration and world.
+ *
+ *     ./gradlew crashTest
+ *
+ * Like the live tests, never wired into build.
+ */
+val crashTest by tasks.registering(Exec::class) {
+    group = "verification"
+    description = "Crashes and stops the live test server with a box open, and checks the restart."
+    dependsOn("plugwrightProvisionLocal", "plugwrightCompileTests")
+    workingDir = file("src/test/e2e")
+    commandLine("node", "crash/crash-test.mjs")
+    val launcher = javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(libs.versions.java.get().toInt()))
+    }
+    doFirst {
+        environment("JAVA", launcher.get().executablePath.asFile.absolutePath)
+        check(file("src/test/e2e/generated/local/run/server.properties").exists()) {
+            "Run ./gradlew plugwrightTestLocal once first: it writes the test server's configuration."
+        }
+    }
+}
+
 // Two things plugwright 3.0.0 gets wrong for this server, put right before every start.
-tasks.matching { it.name == "plugwrightTestLocal" || it.name == "plugwrightRunServerLocal" }.configureEach {
+tasks.matching { it.name == "plugwrightTestLocal" || it.name == "plugwrightRunServerLocal" || it.name == "crashTest" }.configureEach {
     val runDir = layout.projectDirectory.dir("src/test/e2e/generated/local/run")
     val minecraft = libs.versions.minecraft.get()
     val paperBuild = libs.versions.plugwright.paper.build.get()
