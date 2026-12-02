@@ -82,9 +82,17 @@ click and by shift-click.
 
 ### While open
 
-- **Escrow sync.** A task runs every tick on the main thread. For every open session it writes the
-  view's current contents to the player's escrow. It writes unconditionally, which is simpler than
-  diffing and cheap at 27 slots.
+- **Escrow sync.** A task runs every tick on the main thread. A click or drag by a player with a
+  box open marks their window changed. For each changed window, the task compares every slot with
+  what was last escrowed, and writes only the slots that differ, each under a key of its own.
+  This was first written to rewrite all 27 slots every tick, unconditionally. Measured: ten
+  players holding boxes of full writable books (about 2.7 MB each) open cost 160 ms a tick.
+  With per-slot writes of changed windows only, the same test costs nothing measurable, and a
+  client clicking every tick to force work costs about 1 ms.
+- **Open cooldown.** Opening escrows every slot once. A player can open a box at most once every
+  10 ticks. Measured: three clients opening and closing boxes of full books as fast as they could
+  cost 52 ms a tick; with the cooldown, about 5 ms above idle, which is mostly the window traffic
+  vanilla also sends for a placed box. Half a second is quicker than anyone reopens a box by hand.
 - **Locks.** None of these is needed to prevent a dupe; that is what emptying the box is for. They
   keep normal play from ever reaching the fallback. While a player has a session:
   - `InventoryClickEvent` is cancelled when the click would move the tagged box: the clicked item is
@@ -175,8 +183,9 @@ its constructor: the `Logger`, the `NamespacedKey`s, and `Sessions`.
 ### Data
 
 - Item tag: `pocketshulker:session`, `STRING`, the session id.
-- Player escrow: `pocketshulker:escrow_session`, `STRING`, and `pocketshulker:escrow_items`,
-  `BYTE_ARRAY`. Both are written and cleared together.
+- Player escrow: `pocketshulker:escrow_session`, `STRING`, and `pocketshulker:escrow_slot_0` to
+  `escrow_slot_26`, `BYTE_ARRAY` (`ItemStack.serializeAsBytes`), present only for non-empty slots.
+  The session key is written first on open and removed with the slots on clear.
 
 ### Logging
 
@@ -264,10 +273,19 @@ Spec files under `src/test/e2e/tests/`:
 - `edges.spec.ts`: a full inventory on the fallback restore; the box removed by `/clear` and by
   `/item replace` while open; bundles inside the box; two players at once; 50 open, move, close
   cycles in a row.
-- `crash.spec.ts`: open, move items, wait two ticks, `save-all flush`, `pst halt`, restart, rejoin:
-  the contents are in the box and conservation holds. If plugwright cannot restart its server
-  inside a run, this becomes a scripted Gradle task. If that is not possible either, it moves to
-  Known limitations and is not faked.
+- `races.spec.ts`: packets racing a death, a disconnect, a second login and Paper's spam kick; a
+  window never closed; and the races again at 2 ticks per second.
+- Crash and stop, `./gradlew crashTest` (`src/test/e2e/crash/crash-test.mjs`). Plugwright cannot
+  restart its server within a run, so a script drives the same staged server directory. Four
+  cases, each followed by a restart and a rejoin:
+  - a crash (`pst halt`) after a save;
+  - a crash after moves that were never saved;
+  - a crash with the box open since before the save;
+  - a real `stop` with the box open.
+
+  Each checks that every marked item exists once, the box is whole and untagged, and no escrow
+  is left. With escrow writes disabled, the three crash cases lose the contents, which shows
+  the cases test the escrow.
 
 ### Research-derived cases
 
@@ -291,6 +309,26 @@ from the hand, and Folia is not supported); chunk- and entity-backed dupes (the 
 world-backed); the trident stale-reference dupe (the box is found by its tag, never by
 reference).
 
+### Scale
+
+`scale.spec.ts`, last in the run:
+- Ten boxes of full books held open.
+- Three clients opening and closing them as fast as they can.
+- Three clients clicking every tick.
+
+Each must stay within 10 ms of the same server idle.
+
+The last test is 150 players, each looping open, move two stacks, close, on portable boxes and
+then on identical placed boxes. Portable must cost no more than 1 ms a tick over placed.
+Measured on 2026-12-02 (one machine running both the server and the bots):
+
+| Players | Idle | Placed boxes | Portable boxes |
+| --- | --- | --- | --- |
+| 50 | 7.7 ms | 11 ms | 9.6 ms |
+| 150 | 8.8 ms | 23.8 ms | 21.7 ms |
+
+A player without a box open costs one map lookup per event.
+
 ### Unit tier: JUnit 5
 
 Thin, by necessity: `ItemStack` needs a running server, and MockBukkit is not used.
@@ -310,6 +348,11 @@ Thin, by necessity: `ItemStack` needs a running server, and MockBukkit is not us
 
 ## Known limitations
 
+- **Change tracking assumes only clicks and drags change a window.** That holds for a player's
+  own view of a plugin-created inventory: nothing else in vanilla can reach it. If another
+  plugin wrote into the view directly, the escrow would lag until the player's next click. That
+  matters only if the server crashes in between, and then the crash restores the escrow, not
+  the other plugin's write.
 - **Tick order at autosave.** The escrow sync runs at the start of a tick, through the scheduler
   heartbeat, and packets are handled between ticks. So a click's result should reach the escrow
   before that tick's autosave. Not observed. If it were wrong, a crash right after an autosave

@@ -24,7 +24,22 @@ The design and its reasoning are in
 
 There is no configuration and there are no commands.
 
-Locked boxes and boxes with an unrolled loot table do not open from the hand.
+Locked boxes, boxes with an unrolled loot table, stacks of boxes, and boxes holding items past
+their 27th slot do not open from the hand. A player can open a box at most once every half
+second.
+
+## Performance
+
+A player without a box open costs nothing. Holding a box open costs nothing until something in
+it moves, and then only the slots that changed are saved. Measured with 150 players constantly
+opening boxes, moving items and closing them: no more server time than the same players using
+placed shulker boxes.
+
+## Testing
+
+Every way of duplicating items found in other plugins' bug fixes, hacked clients and the Paper
+and Minecraft bug trackers is a live test against a real server, driven by bots. Each test
+counts its items before and after.
 
 ## Building
 
