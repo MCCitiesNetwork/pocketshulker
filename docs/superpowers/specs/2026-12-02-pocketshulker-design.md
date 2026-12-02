@@ -374,9 +374,12 @@ machine running the server and every bot):
 | 1 | 7.7 ms | 1.53 ms (~297 cycles per 5 s) | 0.83 ms (~608 cycles) |
 | 2 | 8.1 ms | 0.89 ms (~292 cycles) | 0.64 ms (~609 cycles) |
 
-Portable comes out cheaper per cycle, plausibly because a placed box also animates its lid,
-plays its sound to everyone nearby and keeps a block entity. Per-cycle figures swing by about
-half between runs, so the test claims only "no worse than placed".
+Portable comes out cheaper per cycle. A likely reason, not profiled: a placed box makes the
+server do work a portable one does not. It broadcasts a block event and a sound to every nearby
+player on each open and close. It ticks the lid's progress, pushing entities out of its path while
+it moves. It sends neighbour updates and a container game event. Drawing the lid and playing the
+sound happen on the clients. Per-cycle figures swing by about half between runs, so the test
+claims only "no worse than placed".
 
 A player without a box open costs one map lookup per event.
 
