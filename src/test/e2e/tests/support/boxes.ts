@@ -93,7 +93,11 @@ export async function onPlatform(server: ServerWrapper, player: PlayerWrapper): 
     }
     // Yaw 0, pitch 0: level, facing south, toward the platform's open edge eight blocks away.
     await server.execute(`tp ${player.username} 0 ${PLATFORM_Y + 1} 0 0 0`);
-    await waitUntil(() => Math.abs(player.bot.entity.position.y - (PLATFORM_Y + 1)) < 0.01, { timeout: 5000 });
+    // Until the client has the platform's chunk, it sees no block under its feet; a test that
+    // reads or clicks the platform would fail depending on which test ran before it.
+    await waitUntil(() => Math.abs(player.bot.entity.position.y - (PLATFORM_Y + 1)) < 0.01
+            && player.bot.blockAt(player.bot.entity.position.offset(1, -1, 0))?.name === 'stone',
+        { timeout: 5000 });
     await sleep(100);
 }
 

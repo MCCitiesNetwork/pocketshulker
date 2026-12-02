@@ -55,6 +55,7 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
     private static final NamespacedKey MARKER = new NamespacedKey("pst", "marker");
     private static final NamespacedKey SESSION = new NamespacedKey("pocketshulker", "session");
     private static final NamespacedKey ESCROW_ITEMS = new NamespacedKey("pocketshulker", "escrow_items");
+    private static final NamespacedKey ESCROW_SESSION = new NamespacedKey("pocketshulker", "escrow_session");
 
     private final Map<UUID, PermissionAttachment> attachments = new HashMap<>();
     /** Players whose client has said it finished loading; until then the server ignores item use. */
@@ -90,6 +91,8 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             case "box" -> box(player(args[1]), Integer.parseInt(args[2]));
             case "escrow" -> "escrow=" + player(args[1]).getPersistentDataContainer().has(ESCROW_ITEMS);
             case "ready" -> "loaded=" + this.loaded.contains(player(args[1]).getUniqueId());
+            case "groundboxes" -> groundBoxes();
+            case "plantescrow" -> plantEscrow(player(args[1]), args[2], Integer.parseInt(args[3]));
             case "openchest" -> {
                 player(args[1]).openInventory(Bukkit.createInventory(null, 27, Component.text("pst chest")));
                 yield "ok";
@@ -169,6 +172,46 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
         if (item == null || item.isEmpty()) {
             return "none";
         }
+        return describe(item);
+    }
+
+    /** Every shulker box lying on the ground, described as {@code pst box} describes one. */
+    private static @NotNull String groundBoxes() {
+        List<String> boxes = new ArrayList<>();
+        for (World world : Bukkit.getWorlds()) {
+            for (Item entity : world.getEntitiesByClass(Item.class)) {
+                if (entity.getItemStack().getType().name().endsWith("SHULKER_BOX")) {
+                    boxes.add("{" + describe(entity.getItemStack()) + "}");
+                }
+            }
+        }
+        return "boxes=" + boxes.size() + " " + String.join(" ", boxes);
+    }
+
+    /**
+     * What a crash leaves behind: the box in slot 0 tagged and emptied, and its contents (here,
+     * {@code stacks} stacks of marked diamonds) in the player's escrow, with no session open.
+     * Written through PocketShulker's PDC keys by name, because that is the state to reproduce.
+     */
+    private static @NotNull String plantEscrow(@NotNull Player player, @NotNull String marker, int stacks) {
+        ItemStack box = player.getInventory().getItem(0);
+        if (box == null || !box.getType().name().endsWith("SHULKER_BOX")) {
+            return "no box in slot 0";
+        }
+        String session = UUID.randomUUID().toString();
+        box.resetData(DataComponentTypes.CONTAINER);
+        box.editPersistentDataContainer(pdc -> pdc.set(SESSION, PersistentDataType.STRING, session));
+        player.getInventory().setItem(0, box);
+        ItemStack[] slots = new ItemStack[27];
+        for (int i = 0; i < slots.length; i++) {
+            slots[i] = i < stacks ? marked(Material.DIAMOND, 64, marker) : ItemStack.empty();
+        }
+        player.getPersistentDataContainer().set(ESCROW_SESSION, PersistentDataType.STRING, session);
+        player.getPersistentDataContainer().set(ESCROW_ITEMS, PersistentDataType.BYTE_ARRAY, ItemStack.serializeItemsAsBytes(slots));
+        return "ok";
+    }
+
+    private static @NotNull String describe(@NotNull ItemStack item) {
         boolean tagged = item.getPersistentDataContainer().has(SESSION);
         List<String> entries = new ArrayList<>();
         ItemContainerContents container = item.getData(DataComponentTypes.CONTAINER);

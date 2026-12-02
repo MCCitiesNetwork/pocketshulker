@@ -1,12 +1,14 @@
 package com.minecraftcitiesnetwork.pocketshulker;
 
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
@@ -95,8 +97,75 @@ public final class BoxSessions {
         if (session == null || session.view() != closed) {
             return;
         }
-        this.sessions.end(player.getUniqueId());
-        restoreToInventory(player, session.id(), session.view().getContents());
+        endIfOpen(player);
+    }
+
+    /** Ends the player's session, whatever its view, putting the contents back into the inventory. */
+    public void endIfOpen(@NotNull Player player) {
+        Session session = this.sessions.end(player.getUniqueId());
+        if (session != null) {
+            restoreToInventory(player, session.id(), session.view().getContents());
+        }
+    }
+
+    /**
+     * Ends the session of a player who died. The server has already copied the drops out of the
+     * inventory by now and will clear the inventory after the close event that follows, so the
+     * contents have to go into the drops, or into the kept items, here.
+     */
+    public void endOnDeath(@NotNull PlayerDeathEvent event) {
+        Player player = event.getPlayer();
+        if (event.getKeepInventory()) {
+            // The inventory survives the death as it is.
+            endIfOpen(player);
+            return;
+        }
+        Session session = this.sessions.end(player.getUniqueId());
+        if (session == null) {
+            return;
+        }
+        ItemStack[] contents = session.view().getContents();
+        boolean placed = false;
+        for (List<ItemStack> list : List.of(event.getDrops(), event.getItemsToKeep())) {
+            for (ItemStack item : list) {
+                if (session.id().equals(this.items.sessionTag(item))) {
+                    placed |= release(item, contents, placed);
+                }
+            }
+        }
+        if (!placed) {
+            this.logger.warning(() -> "No box tagged " + session.id() + " in " + player.getName()
+                    + "'s death drops; dropping its contents instead.");
+            for (ItemStack item : contents) {
+                if (item != null) {
+                    event.getDrops().add(item);
+                }
+            }
+        }
+        this.escrow.clear(player);
+    }
+
+    /** Puts back a box whose session never ended, because the server stopped without closing it. */
+    public void recover(@NotNull Player player) {
+        Escrow.Entry entry = this.escrow.read(player);
+        if (entry == null || this.sessions.get(player.getUniqueId()) != null) {
+            return;
+        }
+        this.logger.warning(() -> player.getName() + " had a box open when the server last stopped"
+                + " without closing it; putting its contents back.");
+        restoreToInventory(player, entry.session(), entry.contents());
+    }
+
+    /** Ends every session; for plugin disable. */
+    public void endAll() {
+        for (Session session : this.sessions.all()) {
+            Player player = this.players.apply(session.player());
+            if (player != null) {
+                // Ends the session through the close event, and shuts the window on the client.
+                player.closeInventory();
+                endIfOpen(player);
+            }
+        }
     }
 
     /**

@@ -3,11 +3,15 @@ package com.minecraftcitiesnetwork.pocketshulker;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.jetbrains.annotations.NotNull;
 
@@ -55,6 +59,28 @@ public final class PocketShulkerListener implements Listener {
         if (event.getPlayer() instanceof Player player) {
             this.boxSessions.endOnClose(player, event.getInventory());
         }
+    }
+
+    /**
+     * Last, so the box is filled in the drops that will actually fall, and skipped when another
+     * plugin cancels the death, so the session simply stays open. A plugin that takes the drops
+     * at an earlier priority (a grave, say) takes the empty box, and the contents are dropped
+     * beside it rather than lost.
+     */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onDeath(@NotNull PlayerDeathEvent event) {
+        this.boxSessions.endOnDeath(event);
+    }
+
+    /** On 26.3 the close event comes first; this is the fallback if it ever does not. */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onQuit(@NotNull PlayerQuitEvent event) {
+        this.boxSessions.endIfOpen(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onJoin(@NotNull PlayerJoinEvent event) {
+        this.boxSessions.recover(event.getPlayer());
     }
 
     /**
