@@ -182,11 +182,13 @@ tasks.matching { it.name == "plugwrightTestLocal" || it.name == "plugwrightRunSe
         }
 
         // 2. Paper 26.3 turns the whitelist on in the server.properties it writes, and the bots
-        //    are strangers with new names every run. Plugwright has no setting for it.
+        //    are strangers with new names every run. Plugwright has no setting for it. Also
+        //    room for the scale test's fifty players; the default is twenty.
         val properties = runDir.file("server.properties").asFile
         if (properties.exists()) {
-            val kept = properties.readLines().filterNot { it.startsWith("white-list=") || it.startsWith("enforce-whitelist=") }
-            properties.writeText((kept + listOf("white-list=false", "enforce-whitelist=false")).joinToString("\n", postfix = "\n"))
+            val overrides = mapOf("white-list" to "false", "enforce-whitelist" to "false", "max-players" to "100")
+            val kept = properties.readLines().filterNot { line -> overrides.keys.any { line.startsWith("$it=") } }
+            properties.writeText((kept + overrides.map { (key, value) -> "$key=$value" }).joinToString("\n", postfix = "\n"))
         }
     }
 }

@@ -1,10 +1,15 @@
 package com.minecraftcitiesnetwork.pocketshulker;
 
 import io.papermc.paper.datacomponent.DataComponentTypes;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
@@ -33,21 +38,41 @@ public final class BoxSessions {
     private final Function<Component, Inventory> views;
     private final Function<UUID, Player> players;
     private final Logger logger;
+    /** Players whose open window may have changed since the last sync. */
+    private final Set<UUID> changed = new HashSet<>();
+    /** The server tick each player last opened a box on. */
+    private final Map<UUID, Integer> lastOpened = new HashMap<>();
+    private final IntSupplier ticks;
+
+    /** Half a second: slower than no one can reopen a box by hand, fast enough to cap a spammer. */
+    static final int OPEN_COOLDOWN_TICKS = 10;
 
     public BoxSessions(@NotNull Sessions sessions, @NotNull BoxItems items, @NotNull Escrow escrow,
                        @NotNull Function<Component, Inventory> views, @NotNull Function<UUID, Player> players,
-                       @NotNull Logger logger) {
+                       @NotNull IntSupplier ticks, @NotNull Logger logger) {
         this.sessions = sessions;
         this.items = items;
         this.escrow = escrow;
         this.views = views;
         this.players = players;
+        this.ticks = ticks;
         this.logger = logger;
     }
 
-    /** Opens the box in the given hand; false, with nothing changed, when it cannot be opened. */
+    /**
+     * Opens the box in the given hand; false, with nothing changed, when it cannot be opened.
+     *
+     * <p>At most one open per player every {@link #OPEN_COOLDOWN_TICKS}. Opening escrows every
+     * slot, which for a box of full books is megabytes of serialising; without a limit, a client
+     * opening and closing as fast as it can send packets slowed the whole server.
+     */
     public boolean open(@NotNull Player player, @NotNull EquipmentSlot hand) {
         if (this.sessions.get(player.getUniqueId()) != null || this.escrow.read(player) != null) {
+            return false;
+        }
+        int now = this.ticks.getAsInt();
+        Integer last = this.lastOpened.get(player.getUniqueId());
+        if (last != null && now - last < OPEN_COOLDOWN_TICKS) {
             return false;
         }
         PlayerInventory inventory = player.getInventory();
@@ -65,7 +90,11 @@ public final class BoxSessions {
 
         Inventory view = this.views.apply(title(box));
         view.setContents(contents);
-        this.sessions.start(new Session(id, player.getUniqueId(), view));
+        Session session = new Session(id, player.getUniqueId(), view);
+        System.arraycopy(contents, 0, session.escrowed(), 0, BoxItems.SIZE);
+        this.sessions.start(session);
+
+        this.lastOpened.put(player.getUniqueId(), now);
 
         InventoryView opened = player.openInventory(view);
         if (opened == null || opened.getTopInventory() != view) {
@@ -76,17 +105,48 @@ public final class BoxSessions {
         return true;
     }
 
+    /** Forgets a player who left; for the quit event, after their session has ended. */
+    public void forget(@NotNull UUID player) {
+        this.lastOpened.remove(player);
+        this.changed.remove(player);
+    }
+
     private static @NotNull Component title(@NotNull ItemStack box) {
         Component name = box.getData(DataComponentTypes.CUSTOM_NAME);
         return name != null ? name : Component.translatable("container.shulkerBox");
     }
 
-    /** Copies every open view into its player's escrow. Runs every tick. */
+    /** Notes that the player's open window may have changed; the next {@link #syncAll} checks it. */
+    public void markChanged(@NotNull UUID player) {
+        if (this.sessions.get(player) != null) {
+            this.changed.add(player);
+        }
+    }
+
+    /**
+     * Brings the escrow up to date with every window that may have changed since the last tick,
+     * writing only the slots that differ from what was last written. Runs every tick, so the
+     * escrow is never more than a tick behind the window.
+     */
     public void syncAll() {
-        for (Session session : this.sessions.all()) {
-            Player player = this.players.apply(session.player());
-            if (player != null) {
-                this.escrow.write(player, session.id(), session.view().getContents());
+        if (this.changed.isEmpty()) {
+            return;
+        }
+        for (UUID playerId : List.copyOf(this.changed)) {
+            this.changed.remove(playerId);
+            Session session = this.sessions.get(playerId);
+            Player player = this.players.apply(playerId);
+            if (session == null || player == null) {
+                continue;
+            }
+            ItemStack[] now = session.view().getContents();
+            ItemStack[] escrowed = session.escrowed();
+            for (int i = 0; i < BoxItems.SIZE; i++) {
+                ItemStack item = now[i] == null || now[i].isEmpty() ? null : now[i];
+                if (!Objects.equals(item, escrowed[i])) {
+                    this.escrow.writeSlot(player, i, item);
+                    escrowed[i] = item == null ? null : item.clone();
+                }
             }
         }
     }

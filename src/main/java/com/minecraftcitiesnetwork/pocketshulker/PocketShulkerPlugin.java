@@ -9,16 +9,22 @@ import org.jetbrains.annotations.Nullable;
 /** Opens shulker boxes from the hand. See docs/superpowers/specs for the design. */
 public final class PocketShulkerPlugin extends JavaPlugin {
 
+    /**
+     * Where the item tag and the escrow live in persistent data. Fixed, not taken from the
+     * plugin's name, because data already written must still be found if the plugin is renamed.
+     */
+    private static final String NAMESPACE = "pocketshulker";
+
     private @Nullable BoxSessions boxSessions;
 
     @Override
     public void onEnable() {
         Sessions sessions = new Sessions();
-        BoxItems items = new BoxItems(new NamespacedKey(this, "session"));
-        Escrow escrow = new Escrow(new NamespacedKey(this, "escrow_session"), new NamespacedKey(this, "escrow_items"));
+        BoxItems items = new BoxItems(new NamespacedKey(NAMESPACE, "session"));
+        Escrow escrow = new Escrow(NAMESPACE);
         BoxSessions boxes = new BoxSessions(sessions, items, escrow,
                 title -> Bukkit.createInventory(null, InventoryType.SHULKER_BOX, title),
-                Bukkit::getPlayer, getLogger());
+                Bukkit::getPlayer, Bukkit::getCurrentTick, getLogger());
         this.boxSessions = boxes;
 
         getServer().getPluginManager().registerEvents(new PocketShulkerListener(sessions, items, boxes), this);

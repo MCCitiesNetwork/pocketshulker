@@ -1,6 +1,6 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
 import { Vec3 } from 'vec3';
-import { PLATFORM_Y, box, conserved, count, escrow, give, giveBox, itemJson, marker, openBox, opensOnUse, ready } from './support/boxes.js';
+import { PLATFORM_Y, box, conserved, count, escrow, give, giveBox, itemJson, marker, openBox, opensOnUse, opensOnUseWithin, ready } from './support/boxes.js';
 
 /*
  * Opening and closing. The box arrives in hotbar slot 0, which is Bukkit inventory slot 0 and
@@ -79,6 +79,17 @@ test('a box opens from the off hand and is restored there', async ({ player, ser
     });
 
     expect(await box(server, player, 40)).toEqual({ tagged: false, contents: ['0:DIAMOND:64'] });
+});
+
+test('a box reopened within half a second of opening does not open; after it, it does', async ({ player, server }) => {
+    await giveBox(server, player, marker(), 1);
+
+    const window = await openBox(player);
+    player.bot.closeWindow(window);
+    expect(await opensOnUseWithin(player, 200)).toBe(false);
+
+    await sleep(600);
+    await openBox(player);
 });
 
 test('the window is titled with the box\'s custom name', async ({ player, server }) => {

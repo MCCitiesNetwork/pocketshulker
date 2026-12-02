@@ -66,7 +66,6 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
 
     private static final NamespacedKey MARKER = new NamespacedKey("pst", "marker");
     private static final NamespacedKey SESSION = new NamespacedKey("pocketshulker", "session");
-    private static final NamespacedKey ESCROW_ITEMS = new NamespacedKey("pocketshulker", "escrow_items");
     private static final NamespacedKey ESCROW_SESSION = new NamespacedKey("pocketshulker", "escrow_session");
 
     private final Map<UUID, PermissionAttachment> attachments = new HashMap<>();
@@ -124,7 +123,7 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             case "givebox" -> giveBox(player(args[1]), args[2], Integer.parseInt(args[3]), args.length > 4 ? args[4] : null);
             case "count" -> "count=" + count(args[1]);
             case "box" -> box(player(args[1]), Integer.parseInt(args[2]));
-            case "escrow" -> "escrow=" + player(args[1]).getPersistentDataContainer().has(ESCROW_ITEMS);
+            case "escrow" -> "escrow=" + player(args[1]).getPersistentDataContainer().has(ESCROW_SESSION);
             case "ready" -> "loaded=" + this.loaded.contains(player(args[1]).getUniqueId());
             case "groundboxes" -> groundBoxes();
             case "givebooks" -> giveBooks(player(args[1]), args[2]);
@@ -302,12 +301,11 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
         box.resetData(DataComponentTypes.CONTAINER);
         box.editPersistentDataContainer(pdc -> pdc.set(SESSION, PersistentDataType.STRING, session));
         player.getInventory().setItem(0, box);
-        ItemStack[] slots = new ItemStack[27];
-        for (int i = 0; i < slots.length; i++) {
-            slots[i] = i < stacks ? marked(Material.DIAMOND, 64, marker) : ItemStack.empty();
-        }
         player.getPersistentDataContainer().set(ESCROW_SESSION, PersistentDataType.STRING, session);
-        player.getPersistentDataContainer().set(ESCROW_ITEMS, PersistentDataType.BYTE_ARRAY, ItemStack.serializeItemsAsBytes(slots));
+        for (int i = 0; i < stacks; i++) {
+            player.getPersistentDataContainer().set(new NamespacedKey("pocketshulker", "escrow_slot_" + i),
+                    PersistentDataType.BYTE_ARRAY, marked(Material.DIAMOND, 64, marker).serializeAsBytes());
+        }
         return "ok";
     }
 

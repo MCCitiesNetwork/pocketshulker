@@ -71,6 +71,21 @@ public final class PocketShulkerListener implements Listener {
         }
     }
 
+    /**
+     * Clicks and drags are the only ways a player changes what is in a window, so after either,
+     * the escrow is checked against the window on the next tick. Cancelled ones too: checking
+     * finds nothing to write, and the cost is one lookup.
+     */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void afterClick(@NotNull InventoryClickEvent event) {
+        this.boxSessions.markChanged(event.getWhoClicked().getUniqueId());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void afterDrag(@NotNull InventoryDragEvent event) {
+        this.boxSessions.markChanged(event.getWhoClicked().getUniqueId());
+    }
+
     @EventHandler(ignoreCancelled = true)
     public void onDrag(@NotNull InventoryDragEvent event) {
         if (hasSession(event.getWhoClicked()) && isOpenBox(event.getOldCursor())) {
@@ -161,6 +176,7 @@ public final class PocketShulkerListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(@NotNull PlayerQuitEvent event) {
         this.boxSessions.endIfOpen(event.getPlayer());
+        this.boxSessions.forget(event.getPlayer().getUniqueId());
     }
 
     @EventHandler

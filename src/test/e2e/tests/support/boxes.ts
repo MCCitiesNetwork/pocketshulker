@@ -114,19 +114,34 @@ export async function onPlatform(server: ServerWrapper, player: PlayerWrapper): 
     await sleep(100);
 }
 
-/** Right-clicks the air with the item in hand and waits for the box's window. */
+/**
+ * Right-clicks the air with the item in hand until the box's window opens. Repeated because a
+ * player can open a box at most once every half second; a test that reopens sooner waits out
+ * the rest. Tests of refusal use {@link opensOnUse}, which clicks once.
+ */
 export async function openBox(player: PlayerWrapper, offHand = false): Promise<any> {
-    player.bot.activateItem(offHand);
-    player.bot.deactivateItem();
-    await waitUntil(() => player.bot.currentWindow?.type === 'minecraft:shulker_box', { timeout: 5000 });
+    const deadline = Date.now() + 5000;
+    while (player.bot.currentWindow?.type !== 'minecraft:shulker_box') {
+        if (Date.now() > deadline) {
+            throw new Error(`${player.username}'s box did not open`);
+        }
+        player.bot.activateItem(offHand);
+        player.bot.deactivateItem();
+        await waitUntil(() => player.bot.currentWindow?.type === 'minecraft:shulker_box', { timeout: 250 }).catch(() => undefined);
+    }
     return player.bot.currentWindow;
 }
 
 /** Right-clicks the air with the item in hand, waits a second, and says whether a box window opened. */
 export async function opensOnUse(player: PlayerWrapper): Promise<boolean> {
+    return opensOnUseWithin(player, 1000);
+}
+
+/** Right-clicks the air with the item in hand, waits `ms`, and says whether a box window opened. */
+export async function opensOnUseWithin(player: PlayerWrapper, ms: number): Promise<boolean> {
     player.bot.activateItem(false);
     player.bot.deactivateItem();
-    await sleep(1000);
+    await sleep(ms);
     return player.bot.currentWindow?.type === 'minecraft:shulker_box';
 }
 
