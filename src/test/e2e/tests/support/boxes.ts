@@ -142,3 +142,13 @@ export async function conserved(server: ServerWrapper, m: string, action: () => 
     await sleep(500);
     expect(await count(server, m)).toBe(before);
 }
+
+/**
+ * Removes the entities a test summoned (tagged "pst") and every item on the ground. Killing a
+ * chested donkey or an armour stand drops items, and the next test's player, standing on the
+ * same platform, would pick them up into the slot its box was meant to land in.
+ */
+export async function removeTestEntities(server: ServerWrapper): Promise<void> {
+    await server.execute('kill @e[tag=pst]');
+    await server.execute('kill @e[type=item]');
+}

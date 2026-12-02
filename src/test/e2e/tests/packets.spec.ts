@@ -1,6 +1,6 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
 import { Vec3 } from 'vec3';
-import { PLATFORM_Y, box, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready } from './support/boxes.js';
+import { PLATFORM_Y, box, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
 
 /*
  * Packets a normal client would not send while a box is open: what a modified client sends.
@@ -120,7 +120,7 @@ for (const target of ['armor_stand', 'item_frame', 'glow_item_frame', 'allay']) 
         await sleep(500);
         expect((await box(server, player, 0))?.tagged).toBe(true);
         await finish(server, player, s);
-        await server.execute('kill @e[tag=pst]');
+        await removeTestEntities(server);
     });
 }
 
@@ -145,7 +145,7 @@ test('pick block and pick entity by packet do not move the open box', async ({ p
     expect((await box(server, player, 0))?.tagged).toBe(true);
     await finish(server, player, s);
     await server.execute(`setblock 2 ${PLATFORM_Y + 1} 0 minecraft:air`);
-    await server.execute('kill @e[tag=pst]');
+    await removeTestEntities(server);
 });
 
 test('using the box on a decorated pot, a shelf, a crafter and a chiseled bookshelf by packet leaves it in hand', async ({ player, server }) => {

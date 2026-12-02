@@ -5,6 +5,7 @@ import com.google.gson.JsonPrimitive;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.BundleContents;
 import io.papermc.paper.datacomponent.item.ItemContainerContents;
+import io.papermc.paper.datacomponent.item.WritableBookContent;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -35,7 +36,11 @@ import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.BlockInventoryHolder;
 import org.bukkit.inventory.EntityEquipment;
@@ -81,8 +86,31 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
                 PocketShulkerTestPlugin.this.loaded.remove(event.getPlayer().getUniqueId());
                 PocketShulkerTestPlugin.this.attachments.remove(event.getPlayer().getUniqueId());
             }
+
+            // Stand-ins for other plugins, switched on by "pst misbehave <what> <true|false>".
+
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void onOpen(@NotNull InventoryOpenEvent event) {
+                if (PocketShulkerTestPlugin.this.misbehaving.contains("cancelopen")
+                        && event.getInventory().getType() == InventoryType.SHULKER_BOX) {
+                    event.setCancelled(true);
+                }
+            }
+
+            @EventHandler(priority = EventPriority.HIGHEST)
+            public void onDeath(@NotNull PlayerDeathEvent event) {
+                if (PocketShulkerTestPlugin.this.misbehaving.contains("canceldeath")) {
+                    event.setCancelled(true);
+                }
+                if (PocketShulkerTestPlugin.this.misbehaving.contains("cleardrops")) {
+                    // What a graves plugin does: takes the drops for itself.
+                    event.getDrops().clear();
+                }
+            }
         }, this);
     }
+
+    private final Set<String> misbehaving = new HashSet<>();
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label,
@@ -99,6 +127,15 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             case "escrow" -> "escrow=" + player(args[1]).getPersistentDataContainer().has(ESCROW_ITEMS);
             case "ready" -> "loaded=" + this.loaded.contains(player(args[1]).getUniqueId());
             case "groundboxes" -> groundBoxes();
+            case "givebooks" -> giveBooks(player(args[1]), args[2]);
+            case "misbehave" -> {
+                if (Boolean.parseBoolean(args[2])) {
+                    this.misbehaving.add(args[1]);
+                } else {
+                    this.misbehaving.remove(args[1]);
+                }
+                yield "ok";
+            }
             case "item" -> item(player(args[1]), Integer.parseInt(args[2]));
             case "plantescrow" -> plantEscrow(player(args[1]), args[2], Integer.parseInt(args[3]));
             case "openchest" -> {
@@ -172,6 +209,25 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
         if (name != null) {
             box.setData(DataComponentTypes.CUSTOM_NAME, Component.text(name));
         }
+        return player.getInventory().addItem(box).isEmpty() ? "ok" : "inventory full";
+    }
+
+    /**
+     * A box of 27 marked writable books, each at vanilla's limit of 100 pages of 1024
+     * characters: the largest ordinary contents a box can hold, for checking that escrowing it
+     * in player data does not push the player file past what the server will save.
+     */
+    private static @NotNull String giveBooks(@NotNull Player player, @NotNull String marker) {
+        List<String> pages = Collections.nCopies(100, "x".repeat(1024));
+        List<ItemStack> books = new ArrayList<>();
+        for (int i = 0; i < 27; i++) {
+            ItemStack book = marked(Material.WRITABLE_BOOK, 1, marker);
+            book.setData(DataComponentTypes.WRITABLE_BOOK_CONTENT,
+                    WritableBookContent.writeableBookContent().addPages(pages).build());
+            books.add(book);
+        }
+        ItemStack box = new ItemStack(Material.SHULKER_BOX);
+        box.setData(DataComponentTypes.CONTAINER, ItemContainerContents.containerContents(books));
         return player.getInventory().addItem(box).isEmpty() ? "ok" : "inventory full";
     }
 
