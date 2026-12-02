@@ -1,10 +1,61 @@
 package com.minecraftcitiesnetwork.pocketshulker;
 
+import org.bukkit.entity.Player;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.player.PlayerInteractEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.jetbrains.annotations.NotNull;
 
+/** Turns events into {@link BoxSessions} calls. */
 public final class PocketShulkerListener implements Listener {
+
+    /** The permission that lets a player open a box from the hand. */
+    static final String USE_PERMISSION = "pocketshulker.use";
+
+    private final Sessions sessions;
+    private final BoxSessions boxSessions;
+
+    public PocketShulkerListener(@NotNull Sessions sessions, @NotNull BoxSessions boxSessions) {
+        this.sessions = sessions;
+        this.boxSessions = boxSessions;
+    }
+
+    /**
+     * Right-clicking air with a box opens it. Not {@code ignoreCancelled}: the server hands
+     * right-clicks on air over already cancelled, so the item-use result is what says whether
+     * another plugin has vetoed it.
+     */
+    @EventHandler
+    public void onInteract(@NotNull PlayerInteractEvent event) {
+        Player player = event.getPlayer();
+        if (this.sessions.get(player.getUniqueId()) != null) {
+            // Only a modified client interacts with a window open; nothing gets used meanwhile.
+            event.setCancelled(true);
+            return;
+        }
+        EquipmentSlot hand = event.getHand();
+        if (event.getAction() != Action.RIGHT_CLICK_AIR
+                || event.useItemInHand() == Event.Result.DENY
+                || hand == null
+                || !player.hasPermission(USE_PERMISSION)) {
+            return;
+        }
+        if (this.boxSessions.open(player, hand)) {
+            event.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onClose(@NotNull InventoryCloseEvent event) {
+        if (event.getPlayer() instanceof Player player) {
+            this.boxSessions.endOnClose(player, event.getInventory());
+        }
+    }
 
     /**
      * Whether a click would move the open box: the clicked item is the box, the cursor holds it,

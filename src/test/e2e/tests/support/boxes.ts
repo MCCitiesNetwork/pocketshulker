@@ -43,8 +43,12 @@ export async function escrow(server: ServerWrapper, player: PlayerWrapper): Prom
     return (await server.execute(`pst escrow ${player.username}`)).includes('escrow=true');
 }
 
-/** Puts a box in the player's first free slot, holding `stacks` stacks of 64 marked diamonds from slot 0 on. */
+/**
+ * Puts a box in the player's first free slot, holding `stacks` stacks of 64 marked diamonds from
+ * slot 0 on. Waits for the player to be loaded first, so the box can be used right away.
+ */
 export async function giveBox(server: ServerWrapper, player: PlayerWrapper, m: string, stacks: number, name?: string): Promise<void> {
+    await ready(server, player);
     await server.execute(`pst givebox ${player.username} ${m} ${stacks}${name ? ' ' + name : ''}`);
     await sleep(250);
 }
@@ -55,12 +59,58 @@ export async function give(server: ServerWrapper, player: PlayerWrapper, materia
     await sleep(250);
 }
 
+/**
+ * Waits until the server treats the bot as loaded. Since 1.21.4 the server ignores item use from
+ * a client that has not said it finished loading the world (or timed out doing so), so a
+ * right-click sent too early does nothing, and a test of "this box does not open" would pass
+ * for the wrong reason.
+ */
+export async function ready(server: ServerWrapper, player: PlayerWrapper): Promise<void> {
+    const deadline = Date.now() + 10000;
+    while (!(await server.execute(`pst ready ${player.username}`)).includes('loaded=true')) {
+        if (Date.now() > deadline) {
+            throw new Error(`the server never saw ${player.username} finish loading`);
+        }
+        await sleep(100);
+    }
+    await onPlatform(server, player);
+}
+
+/** The height of the stone platform every test stands on, far above any terrain. */
+export const PLATFORM_Y = 200;
+let platformBuilt = false;
+
+/**
+ * Stands the player on the platform, looking level at open sky. A right-click only counts as on
+ * the air when nothing is within reach in front of the player; on natural terrain that depends
+ * on where a bot happened to spawn.
+ */
+export async function onPlatform(server: ServerWrapper, player: PlayerWrapper): Promise<void> {
+    if (!platformBuilt) {
+        await server.execute('forceload add -16 -16 16 16');
+        await server.execute(`fill -8 ${PLATFORM_Y} -8 8 ${PLATFORM_Y} 8 minecraft:stone`);
+        platformBuilt = true;
+    }
+    // Yaw 0, pitch 0: level, facing south, toward the platform's open edge eight blocks away.
+    await server.execute(`tp ${player.username} 0 ${PLATFORM_Y + 1} 0 0 0`);
+    await waitUntil(() => Math.abs(player.bot.entity.position.y - (PLATFORM_Y + 1)) < 0.01, { timeout: 5000 });
+    await sleep(100);
+}
+
 /** Right-clicks the air with the item in hand and waits for the box's window. */
 export async function openBox(player: PlayerWrapper, offHand = false): Promise<any> {
     player.bot.activateItem(offHand);
     player.bot.deactivateItem();
     await waitUntil(() => player.bot.currentWindow?.type === 'minecraft:shulker_box', { timeout: 5000 });
     return player.bot.currentWindow;
+}
+
+/** Right-clicks the air with the item in hand, waits a second, and says whether a box window opened. */
+export async function opensOnUse(player: PlayerWrapper): Promise<boolean> {
+    player.bot.activateItem(false);
+    player.bot.deactivateItem();
+    await sleep(1000);
+    return player.bot.currentWindow?.type === 'minecraft:shulker_box';
 }
 
 /** The connection underneath a bot, for packets a normal client would never send. */

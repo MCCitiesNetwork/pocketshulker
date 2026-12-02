@@ -5,7 +5,9 @@ import io.papermc.paper.datacomponent.item.BundleContents;
 import io.papermc.paper.datacomponent.item.ItemContainerContents;
 import java.util.ArrayList;
 import java.util.Collections;
+import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +27,9 @@ import org.bukkit.entity.Item;
 import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.BlockInventoryHolder;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
@@ -52,6 +57,24 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
     private static final NamespacedKey ESCROW_ITEMS = new NamespacedKey("pocketshulker", "escrow_items");
 
     private final Map<UUID, PermissionAttachment> attachments = new HashMap<>();
+    /** Players whose client has said it finished loading; until then the server ignores item use. */
+    private final Set<UUID> loaded = new HashSet<>();
+
+    @Override
+    public void onEnable() {
+        getServer().getPluginManager().registerEvents(new Listener() {
+            @EventHandler
+            public void onLoaded(@NotNull PlayerClientLoadedWorldEvent event) {
+                PocketShulkerTestPlugin.this.loaded.add(event.getPlayer().getUniqueId());
+            }
+
+            @EventHandler
+            public void onQuit(@NotNull PlayerQuitEvent event) {
+                PocketShulkerTestPlugin.this.loaded.remove(event.getPlayer().getUniqueId());
+                PocketShulkerTestPlugin.this.attachments.remove(event.getPlayer().getUniqueId());
+            }
+        }, this);
+    }
 
     @Override
     public boolean onCommand(@NotNull CommandSender sender, @NotNull Command command, @NotNull String label,
@@ -66,6 +89,7 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             case "count" -> "count=" + count(args[1]);
             case "box" -> box(player(args[1]), Integer.parseInt(args[2]));
             case "escrow" -> "escrow=" + player(args[1]).getPersistentDataContainer().has(ESCROW_ITEMS);
+            case "ready" -> "loaded=" + this.loaded.contains(player(args[1]).getUniqueId());
             case "openchest" -> {
                 player(args[1]).openInventory(Bukkit.createInventory(null, 27, Component.text("pst chest")));
                 yield "ok";
