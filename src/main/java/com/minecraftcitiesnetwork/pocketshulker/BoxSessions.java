@@ -1,6 +1,5 @@
 package com.minecraftcitiesnetwork.pocketshulker;
 
-import io.papermc.paper.datacomponent.DataComponentTypes;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -81,12 +80,12 @@ public final class BoxSessions {
             return false;
         }
 
-        ItemStack[] contents = BoxItems.contents(box);
+        ItemStack[] contents = this.items.contents(box);
         UUID id = UUID.randomUUID();
         ItemStack original = box.clone();
         try {
             this.escrow.write(player, id, contents);
-            BoxItems.setContents(box, new ItemStack[BoxItems.SIZE]);
+            this.items.setContents(box, new ItemStack[BoxItems.SIZE]);
             this.items.setSessionTag(box, id);
             inventory.setItem(hand, box);
         } catch (RuntimeException failure) {
@@ -97,7 +96,7 @@ public final class BoxSessions {
             throw failure;
         }
 
-        Inventory view = this.views.apply(title(box));
+        Inventory view = this.views.apply(this.items.title(box));
         view.setContents(contents);
         Session session = new Session(id, player.getUniqueId(), view);
         System.arraycopy(contents, 0, session.escrowed(), 0, BoxItems.SIZE);
@@ -118,11 +117,6 @@ public final class BoxSessions {
     public void forget(@NotNull UUID player) {
         this.lastOpened.remove(player);
         this.changed.remove(player);
-    }
-
-    private static @NotNull Component title(@NotNull ItemStack box) {
-        Component name = box.getData(DataComponentTypes.CUSTOM_NAME);
-        return name != null ? name : Component.translatable("container.shulkerBox");
     }
 
     /** Notes that the player's open window may have changed; the next {@link #syncAll} checks it. */
@@ -281,10 +275,10 @@ public final class BoxSessions {
     /** Untags the box, and fills it unless the contents already went elsewhere. True if it took them. */
     private boolean release(@NotNull ItemStack box, @Nullable ItemStack @NotNull [] contents, boolean alreadyPlaced) {
         this.items.clearSessionTag(box);
-        if (alreadyPlaced || !BoxItems.isEmpty(box)) {
+        if (alreadyPlaced || !this.items.isEmpty(box)) {
             return false;
         }
-        BoxItems.setContents(box, contents);
+        this.items.setContents(box, contents);
         return true;
     }
 
