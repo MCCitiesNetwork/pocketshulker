@@ -51,6 +51,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.permissions.PermissionAttachment;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -319,7 +320,7 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
         List<String> boxes = new ArrayList<>();
         for (World world : Bukkit.getWorlds()) {
             for (Item entity : world.getEntitiesByClass(Item.class)) {
-                if (entity.getItemStack().getType().name().endsWith("SHULKER_BOX")) {
+                if (Tag.SHULKER_BOXES.isTagged(entity.getItemStack().getType())) {
                     boxes.add("{" + describe(entity.getItemStack()) + "}");
                 }
             }
@@ -354,9 +355,10 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
      * editor, or a datapack removing an item can leave behind.
      */
     private static @NotNull String corruptEscrow(@NotNull Player player, @NotNull String marker) {
-        player.getPersistentDataContainer().set(ESCROW_SESSION, PersistentDataType.STRING, "not-a-session");
-        player.getPersistentDataContainer().set(escrowSlot(0), PersistentDataType.BYTE_ARRAY, new byte[] {1, 2, 3});
-        player.getPersistentDataContainer().set(escrowSlot(1), PersistentDataType.BYTE_ARRAY, marked(Material.DIAMOND, 64, marker).serializeAsBytes());
+        PersistentDataContainer data = player.getPersistentDataContainer();
+        data.set(ESCROW_SESSION, PersistentDataType.STRING, "not-a-session");
+        data.set(escrowSlot(0), PersistentDataType.BYTE_ARRAY, new byte[] {1, 2, 3});
+        data.set(escrowSlot(1), PersistentDataType.BYTE_ARRAY, marked(Material.DIAMOND, 64, marker).serializeAsBytes());
         return "ok";
     }
 
