@@ -22,10 +22,13 @@ interface Setup {
     before: number;
 }
 
-async function setup(server: ServerWrapper, player: PlayerWrapper): Promise<Setup> {
+/** The box and emeralds, then `prepare` for anything else the test needs, then the box opened. */
+async function setup(server: ServerWrapper, player: PlayerWrapper,
+                     prepare: (m: string) => Promise<void> = async () => undefined): Promise<Setup> {
     const m = marker();
     await giveBox(server, player, m, 3);
     await give(server, player, 'emerald', 16, m);
+    await prepare(m);
     const before = await count(server, m);
     const window = await openBox(player);
     return { m, window, before };
@@ -198,17 +201,16 @@ test('a shulker box cannot be put inside the open box, by click or by shift', as
 });
 
 test('a box still tagged by a session long gone moves freely while another box is open', async ({ player, server }) => {
-    const m = marker();
-    await giveBox(server, player, m, 3);
-    // Hotbar 1, window slot 55: an empty box whose tag outlived its session (see No residue).
-    await giveBox(server, player, m, 0);
-    expect(await server.execute(`pst staletag ${player.username} 1`)).toContain('ok');
-    const s = { m, window: await openBox(player), before: await count(server, m) };
+    // Hotbar 2, window slot 56: an empty box whose tag outlived its session (see No residue).
+    const s = await setup(server, player, async m => {
+        await giveBox(server, player, m, 0);
+        expect(await server.execute(`pst staletag ${player.username} 2`)).toContain('ok');
+    });
 
-    await click(player, 55, 0, 0);
+    await click(player, 56, 0, 0);
     await click(player, 30, 0, 0);
 
     expect((await finish(server, player, s))?.contents).toEqual(FULL);
-    expect(await box(server, player, 1)).toBeNull();
+    expect(await box(server, player, 2)).toBeNull();
     expect(await box(server, player, 12)).toEqual({ tagged: true, contents: [] });
 });

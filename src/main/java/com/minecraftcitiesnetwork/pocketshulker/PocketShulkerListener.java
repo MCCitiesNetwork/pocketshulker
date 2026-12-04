@@ -185,7 +185,7 @@ public final class PocketShulkerListener implements Listener {
     @EventHandler
     public void onInteract(@NotNull PlayerInteractEvent event) {
         Player player = event.getPlayer();
-        if (this.sessions.get(player.getUniqueId()) != null) {
+        if (hasSession(player)) {
             // Only a modified client clicks with a window open; nothing gets used meanwhile. A
             // pressure plate or tripwire the player is carried onto still works: it cannot move
             // the box.
