@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
@@ -22,7 +23,7 @@ public final class PocketShulkerPlugin extends JavaPlugin {
     public void onEnable() {
         Sessions sessions = new Sessions();
         BoxItems items = new BoxItems(new NamespacedKey(NAMESPACE, "session"));
-        Escrow escrow = new Escrow(NAMESPACE);
+        Escrow escrow = new Escrow(NAMESPACE, ItemStack::deserializeBytes, getLogger());
         BoxSessions boxes = new BoxSessions(sessions, items, escrow,
                 title -> {
                     BoxView holder = new BoxView();
