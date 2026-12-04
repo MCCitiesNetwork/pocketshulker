@@ -306,6 +306,8 @@ public final class BoxSessions {
      * Untags the box, and fills it unless the contents already went elsewhere. True if it took
      * them, in which case the escrow is cleared at once: the box is a live view of the slot or
      * drop it sits in, so it already holds the contents, and the escrow is now a second copy.
+     * (On 26.3, {@code getItem(int)} and {@code getItemOnCursor()} return mirrors; the callers'
+     * write-backs afterwards are redundant there, and kept only so the slot is set explicitly.)
      */
     private boolean release(@NotNull Player player, @NotNull ItemStack box,
                             @Nullable ItemStack @NotNull [] contents, boolean alreadyPlaced) {

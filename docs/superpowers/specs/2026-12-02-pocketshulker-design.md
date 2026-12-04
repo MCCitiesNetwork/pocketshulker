@@ -174,8 +174,12 @@ items counted of 192) before the fix.
    later in the restore must not leave it for the next join to hand out again. A failure before
    that moment leaves it in place, for the next join to recover.
 
-   The box filled in step 2 is a live view of its inventory slot or drop (Paper's `getItem`
-   returns a mirror), so it holds the contents as soon as they are written, before `setItem`.
+   The box filled in step 2 is a live view of its inventory slot or drop, so it holds the
+   contents as soon as they are written, before `setItem`. Checked in the bytecode of 26.3 build
+   273: `CraftInventory.getItem(int)` (which `CraftInventoryPlayer` does not override) and
+   `CraftHumanEntity.getItemOnCursor()` both return `CraftItemStack.asBukkitMirror`. The
+   `setItem` and `setItemOnCursor` that follow are therefore redundant on this build. If a
+   later build returned copies, the clear would have to move after them.
 
 Where to look:
 
