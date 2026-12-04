@@ -80,7 +80,6 @@ class EscrowTest {
     @Test
     void anEscrowIsPresentWhateverItsSessionKeyHolds() {
         Mockito.when(this.data.has(SESSION)).thenReturn(true);
-        Mockito.when(this.data.get(SESSION, PersistentDataType.STRING)).thenThrow(new IllegalArgumentException("wrong type"));
 
         Assertions.assertTrue(this.escrow.has(this.player));
     }

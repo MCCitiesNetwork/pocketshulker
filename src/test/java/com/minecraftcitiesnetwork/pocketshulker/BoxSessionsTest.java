@@ -89,11 +89,9 @@ class BoxSessionsTest {
 
     @Test
     void onDeathTheEscrowIsClearedAsSoonAsTheDroppedBoxIsFilled() {
-        this.sessions.start(new Session(this.sessionId, this.playerId, this.view));
+        openBoxInSlotZero();
         ItemStack clone = Mockito.mock(ItemStack.class);
-        Mockito.when(this.items.sessionTag(this.box)).thenReturn(this.sessionId);
         Mockito.when(this.items.sessionTag(clone)).thenReturn(this.sessionId);
-        Mockito.when(this.items.isEmpty(this.box)).thenReturn(true);
         Mockito.doThrow(new IllegalStateException("clearSessionTag")).when(this.items).clearSessionTag(clone);
         PlayerDeathEvent event = Mockito.mock(PlayerDeathEvent.class);
         Mockito.when(event.getPlayer()).thenReturn(this.player);

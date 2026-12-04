@@ -237,7 +237,13 @@ public final class BoxSessions {
         }
         this.logger.warning(() -> player.getName() + " had a box open when the server last stopped"
                 + " without closing it; putting its contents back.");
-        restoreToInventory(player, entry.session(), entry.contents());
+        UUID session = entry.session();
+        if (session == null) {
+            // No box can be matched to it; reading the escrow has already logged why.
+            giveLoose(player, entry.contents());
+        } else {
+            restoreToInventory(player, session, entry.contents());
+        }
     }
 
     /** Ends every session; for plugin disable. */
@@ -254,25 +260,26 @@ public final class BoxSessions {
 
     /**
      * Puts the contents into the box tagged with this session, wherever it is in the player's
-     * inventory or on their cursor. If it is not there, or the session is not known (an escrow
-     * whose session id could not be read), the contents go into the inventory and what does not
-     * fit is dropped at the player's feet.
+     * inventory or on their cursor. If it is not there, the contents go into the inventory and
+     * what does not fit is dropped at the player's feet.
      *
      * <p>The escrow is cleared the moment the contents are in a box, or once they have all been
      * given: from then on it is a second copy. Before that, a failure leaves it for the next join
      * to recover.
      */
-    private void restoreToInventory(@NotNull Player player, @Nullable UUID session,
+    private void restoreToInventory(@NotNull Player player, @NotNull UUID session,
                                     @Nullable ItemStack @NotNull [] contents) {
-        if (session == null || !placeInTaggedBox(player, session, contents)) {
-            if (session != null) {
-                // With no session, reading the escrow has already said why.
-                this.logger.warning(() -> "No box tagged " + session + " in " + player.getName()
-                        + "'s inventory; giving them its contents instead.");
-            }
-            give(player, contents);
-            this.escrow.clear(player);
+        if (!placeInTaggedBox(player, session, contents)) {
+            this.logger.warning(() -> "No box tagged " + session + " in " + player.getName()
+                    + "'s inventory; giving them its contents instead.");
+            giveLoose(player, contents);
         }
+    }
+
+    /** Adds the contents to the inventory, dropping what does not fit, then clears the escrow. */
+    private void giveLoose(@NotNull Player player, @Nullable ItemStack @NotNull [] contents) {
+        give(player, contents);
+        this.escrow.clear(player);
     }
 
     /** Fills the inventory's or cursor's box tagged with this session, and untags them all. True if one took the contents. */
