@@ -2,10 +2,11 @@ package com.minecraftcitiesnetwork.pocketshulker;
 
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.ItemContainerContents;
+import io.papermc.paper.persistence.PersistentDataContainerView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import io.papermc.paper.persistence.PersistentDataContainerView;
+import net.kyori.adventure.text.Component;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Tag;
 import org.bukkit.block.Lockable;
@@ -15,7 +16,10 @@ import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-/** Reading and writing what a shulker box item holds, and the tag an open box carries. */
+/**
+ * Reading and writing what a shulker box item holds, and the tag an open box carries. Instance
+ * methods rather than static ones, so {@link BoxSessions} can be tested without a server.
+ */
 public final class BoxItems {
 
     /** A shulker box's slot count. */
@@ -64,7 +68,7 @@ public final class BoxItems {
     }
 
     /** The box's slots, by index; an empty slot is null. */
-    public static @Nullable ItemStack @NotNull [] contents(@NotNull ItemStack box) {
+    public @Nullable ItemStack @NotNull [] contents(@NotNull ItemStack box) {
         ItemStack[] slots = new ItemStack[SIZE];
         ItemContainerContents container = box.getData(DataComponentTypes.CONTAINER);
         if (container != null) {
@@ -77,7 +81,7 @@ public final class BoxItems {
         return slots;
     }
 
-    public static boolean isEmpty(@NotNull ItemStack box) {
+    public boolean isEmpty(@NotNull ItemStack box) {
         for (ItemStack slot : contents(box)) {
             if (slot != null) {
                 return false;
@@ -91,7 +95,7 @@ public final class BoxItems {
      * than an explicit empty list, so a box that never held anything stays identical to one
      * that was never opened.
      */
-    public static void setContents(@NotNull ItemStack box, @Nullable ItemStack @NotNull [] slots) {
+    public void setContents(@NotNull ItemStack box, @Nullable ItemStack @NotNull [] slots) {
         int last = -1;
         for (int i = 0; i < slots.length; i++) {
             if (slots[i] != null && !slots[i].isEmpty()) {
@@ -107,6 +111,12 @@ public final class BoxItems {
             list.add(slots[i] == null || slots[i].isEmpty() ? ItemStack.empty() : slots[i]);
         }
         box.setData(DataComponentTypes.CONTAINER, ItemContainerContents.containerContents(list));
+    }
+
+    /** The title of the box's window: its custom name, or vanilla's own title for a shulker box. */
+    public @NotNull Component title(@NotNull ItemStack box) {
+        Component name = box.getData(DataComponentTypes.CUSTOM_NAME);
+        return name != null ? name : Component.translatable("container.shulkerBox");
     }
 
     /**
