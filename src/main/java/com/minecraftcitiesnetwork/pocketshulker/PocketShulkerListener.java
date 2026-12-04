@@ -15,6 +15,7 @@ import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
@@ -47,8 +48,13 @@ public final class PocketShulkerListener implements Listener {
         return this.sessions.get(player.getUniqueId()) != null;
     }
 
-    private boolean isOpenBox(@Nullable ItemStack item) {
-        return this.items.sessionTag(item) != null;
+    /**
+     * Whether the item is the box this session opened. Not any tagged box: a tag can outlive its
+     * session (a box that left by an unlisted path keeps it until it is next opened), and such a
+     * box has nothing for the locks to protect.
+     */
+    private boolean isOpenBox(@NotNull Session session, @Nullable ItemStack item) {
+        return session.id().equals(this.items.sessionTag(item));
     }
 
     /*
@@ -84,15 +90,16 @@ public final class PocketShulkerListener implements Listener {
             event.setCancelled(true);
             return;
         }
-        if (!hasSession(player)) {
+        Session session = this.sessions.get(player.getUniqueId());
+        if (session == null) {
             return;
         }
         int hotbar = event.getHotbarButton();
         if (movesBox(event.getClick(),
-                isOpenBox(event.getCurrentItem()),
-                isOpenBox(event.getCursor()),
-                hotbar >= 0 && isOpenBox(player.getInventory().getItem(hotbar)),
-                isOpenBox(player.getInventory().getItemInOffHand()))) {
+                isOpenBox(session, event.getCurrentItem()),
+                isOpenBox(session, event.getCursor()),
+                hotbar >= 0 && isOpenBox(session, player.getInventory().getItem(hotbar)),
+                isOpenBox(session, player.getInventory().getItemInOffHand()))) {
             event.setCancelled(true);
         }
     }
@@ -115,15 +122,17 @@ public final class PocketShulkerListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onDrag(@NotNull InventoryDragEvent event) {
         Inventory top = event.getView().getTopInventory();
+        Session session = this.sessions.get(event.getWhoClicked().getUniqueId());
         if (BoxView.isBoxView(top) && !isLiveViewOf(event.getWhoClicked(), top)
-                || hasSession(event.getWhoClicked()) && isOpenBox(event.getOldCursor())) {
+                || session != null && isOpenBox(session, event.getOldCursor())) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onDrop(@NotNull PlayerDropItemEvent event) {
-        if (hasSession(event.getPlayer()) && isOpenBox(event.getItemDrop().getItemStack())) {
+        Session session = this.sessions.get(event.getPlayer().getUniqueId());
+        if (session != null && isOpenBox(session, event.getItemDrop().getItemStack())) {
             event.setCancelled(true);
         }
     }
@@ -142,8 +151,23 @@ public final class PocketShulkerListener implements Listener {
         }
     }
 
+
+
     @EventHandler(ignoreCancelled = true)
     public void onInteractEntity(@NotNull PlayerInteractEntityEvent event) {
+        if (hasSession(event.getPlayer())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /**
+     * Has a handler list of its own, so the lock on {@link PlayerInteractEntityEvent} never sees
+     * it, and it is the event that moves items onto an armour stand. On 26.3 the server happens
+     * to fire it already cancelled after a cancelled interact event; this does not rely on that.
+     * Cancelling it also stops the armour stand manipulate event, which comes after it.
+     */
+    @EventHandler(ignoreCancelled = true)
+    public void onInteractAtEntity(@NotNull PlayerInteractAtEntityEvent event) {
         if (hasSession(event.getPlayer())) {
             event.setCancelled(true);
         }
@@ -166,8 +190,12 @@ public final class PocketShulkerListener implements Listener {
     public void onInteract(@NotNull PlayerInteractEvent event) {
         Player player = event.getPlayer();
         if (this.sessions.get(player.getUniqueId()) != null) {
-            // Only a modified client interacts with a window open; nothing gets used meanwhile.
-            event.setCancelled(true);
+            // Only a modified client clicks with a window open; nothing gets used meanwhile. A
+            // pressure plate or tripwire the player is carried onto still works: it cannot move
+            // the box.
+            if (event.getAction() != Action.PHYSICAL) {
+                event.setCancelled(true);
+            }
             return;
         }
         EquipmentSlot hand = event.getHand();

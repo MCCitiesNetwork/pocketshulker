@@ -198,3 +198,19 @@ test('a shulker box cannot be put inside the open box, by click or by shift', as
     expect(await box(server, player, 2)).toEqual({ tagged: false, contents: ['0:DIAMOND:64'] });
     expect(await count(server, inner)).toBe(64);
 });
+
+test('a box still tagged by a session long gone moves freely while another box is open', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    // Hotbar 1, window slot 55: an empty box whose tag outlived its session (see No residue).
+    await giveBox(server, player, m, 0);
+    expect(await server.execute(`pst staletag ${player.username} 1`)).toContain('ok');
+    const s = { m, window: await openBox(player), before: await count(server, m) };
+
+    await click(player, 55, 0, 0);
+    await click(player, 30, 0, 0);
+
+    expect((await finish(server, player, s))?.contents).toEqual(FULL);
+    expect(await box(server, player, 1)).toBeNull();
+    expect(await box(server, player, 12)).toEqual({ tagged: true, contents: [] });
+});

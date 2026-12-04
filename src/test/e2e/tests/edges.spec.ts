@@ -439,3 +439,23 @@ test('D8: a totem saving the player while the box is open loses and duplicates n
     expect(await count(server, m)).toBe(192);
     expect(await box(server, player, 0)).toEqual({ tagged: false, contents: FULL });
 });
+
+test('a pressure plate the player is standing on with a box open still triggers', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    await openBox(player);
+    const plate = `0 ${PLATFORM_Y + 1} 0`;
+    try {
+        await server.execute(`setblock ${plate} minecraft:stone_pressure_plate`);
+        await sleep(500);
+
+        expect(await server.execute(`execute if block ${plate} minecraft:stone_pressure_plate[powered=true]`))
+            .toContain('passed');
+    } finally {
+        await server.execute(`setblock ${plate} minecraft:air`);
+    }
+    closeAny(player);
+    await sleep(500);
+    expect(await box(server, player, 0)).toEqual({ tagged: false, contents: FULL });
+    expect(await count(server, m)).toBe(192);
+});

@@ -265,8 +265,11 @@ public final class BoxSessions {
     private void restoreToInventory(@NotNull Player player, @Nullable UUID session,
                                     @Nullable ItemStack @NotNull [] contents) {
         if (session == null || !placeInTaggedBox(player, session, contents)) {
-            this.logger.warning(() -> "No box tagged " + session + " in " + player.getName()
-                    + "'s inventory; giving them its contents instead.");
+            if (session != null) {
+                // With no session, reading the escrow has already said why.
+                this.logger.warning(() -> "No box tagged " + session + " in " + player.getName()
+                        + "'s inventory; giving them its contents instead.");
+            }
             give(player, contents);
             this.escrow.clear(player);
         }
