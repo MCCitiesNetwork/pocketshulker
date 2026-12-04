@@ -53,8 +53,8 @@ public final class PocketShulkerListener implements Listener {
      * session (a box that left by an unlisted path keeps it until it is next opened), and such a
      * box has nothing for the locks to protect.
      */
-    private boolean isOpenBox(@NotNull Session session, @Nullable ItemStack item) {
-        return session.id().equals(this.items.sessionTag(item));
+    private boolean isOpenBox(@Nullable Session session, @Nullable ItemStack item) {
+        return session != null && session.id().equals(this.items.sessionTag(item));
     }
 
     /*
@@ -63,9 +63,8 @@ public final class PocketShulkerListener implements Listener {
      * returns the contents loose. Each only acts while the player has a box open.
      */
 
-    /** Whether this is a box window that belongs to this player's open session. */
-    private boolean isLiveViewOf(@NotNull HumanEntity player, @NotNull Inventory inventory) {
-        Session session = this.sessions.get(player.getUniqueId());
+    /** Whether this is the window of the player's open session. */
+    private static boolean isLiveViewOf(@Nullable Session session, @NotNull Inventory inventory) {
         return session != null && session.view() == inventory;
     }
 
@@ -76,7 +75,8 @@ public final class PocketShulkerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onOpen(@NotNull InventoryOpenEvent event) {
         Inventory inventory = event.getInventory();
-        if (BoxView.isBoxView(inventory) && !isLiveViewOf(event.getPlayer(), inventory)) {
+        if (BoxView.isBoxView(inventory)
+                && !isLiveViewOf(this.sessions.get(event.getPlayer().getUniqueId()), inventory)) {
             event.setCancelled(true);
         }
     }
@@ -85,12 +85,12 @@ public final class PocketShulkerListener implements Listener {
     public void onClick(@NotNull InventoryClickEvent event) {
         HumanEntity player = event.getWhoClicked();
         Inventory top = event.getView().getTopInventory();
-        if (BoxView.isBoxView(top) && !isLiveViewOf(player, top)) {
+        Session session = this.sessions.get(player.getUniqueId());
+        if (BoxView.isBoxView(top) && !isLiveViewOf(session, top)) {
             // A box window whose session has ended: whatever went in would be lost with it.
             event.setCancelled(true);
             return;
         }
-        Session session = this.sessions.get(player.getUniqueId());
         if (session == null) {
             return;
         }
@@ -123,16 +123,14 @@ public final class PocketShulkerListener implements Listener {
     public void onDrag(@NotNull InventoryDragEvent event) {
         Inventory top = event.getView().getTopInventory();
         Session session = this.sessions.get(event.getWhoClicked().getUniqueId());
-        if (BoxView.isBoxView(top) && !isLiveViewOf(event.getWhoClicked(), top)
-                || session != null && isOpenBox(session, event.getOldCursor())) {
+        if (BoxView.isBoxView(top) && !isLiveViewOf(session, top) || isOpenBox(session, event.getOldCursor())) {
             event.setCancelled(true);
         }
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onDrop(@NotNull PlayerDropItemEvent event) {
-        Session session = this.sessions.get(event.getPlayer().getUniqueId());
-        if (session != null && isOpenBox(session, event.getItemDrop().getItemStack())) {
+        if (isOpenBox(this.sessions.get(event.getPlayer().getUniqueId()), event.getItemDrop().getItemStack())) {
             event.setCancelled(true);
         }
     }
@@ -150,8 +148,6 @@ public final class PocketShulkerListener implements Listener {
             event.setCancelled(true);
         }
     }
-
-
 
     @EventHandler(ignoreCancelled = true)
     public void onInteractEntity(@NotNull PlayerInteractEntityEvent event) {

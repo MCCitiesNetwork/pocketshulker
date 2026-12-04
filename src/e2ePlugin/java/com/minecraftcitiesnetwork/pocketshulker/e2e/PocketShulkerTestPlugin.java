@@ -26,6 +26,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.BlockState;
 import org.bukkit.command.Command;
@@ -332,17 +333,16 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
      * Written through PocketShulker's PDC keys by name, because that is the state to reproduce.
      */
     private static @NotNull String plantEscrow(@NotNull Player player, @NotNull String marker, int stacks) {
-        ItemStack box = player.getInventory().getItem(0);
-        if (box == null || !box.getType().name().endsWith("SHULKER_BOX")) {
+        ItemStack box = boxIn(player, 0);
+        if (box == null) {
             return "no box in slot 0";
         }
         String session = UUID.randomUUID().toString();
         box.resetData(DataComponentTypes.CONTAINER);
-        box.editPersistentDataContainer(pdc -> pdc.set(SESSION, PersistentDataType.STRING, session));
-        player.getInventory().setItem(0, box);
+        tag(player, 0, box, session);
         player.getPersistentDataContainer().set(ESCROW_SESSION, PersistentDataType.STRING, session);
         for (int i = 0; i < stacks; i++) {
-            player.getPersistentDataContainer().set(new NamespacedKey("pocketshulker", "escrow_slot_" + i),
+            player.getPersistentDataContainer().set(escrowSlot(i),
                     PersistentDataType.BYTE_ARRAY, marked(Material.DIAMOND, 64, marker).serializeAsBytes());
         }
         return "ok";
@@ -355,10 +355,8 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
      */
     private static @NotNull String corruptEscrow(@NotNull Player player, @NotNull String marker) {
         player.getPersistentDataContainer().set(ESCROW_SESSION, PersistentDataType.STRING, "not-a-session");
-        player.getPersistentDataContainer().set(new NamespacedKey("pocketshulker", "escrow_slot_0"),
-                PersistentDataType.BYTE_ARRAY, new byte[] {1, 2, 3});
-        player.getPersistentDataContainer().set(new NamespacedKey("pocketshulker", "escrow_slot_1"),
-                PersistentDataType.BYTE_ARRAY, marked(Material.DIAMOND, 64, marker).serializeAsBytes());
+        player.getPersistentDataContainer().set(escrowSlot(0), PersistentDataType.BYTE_ARRAY, new byte[] {1, 2, 3});
+        player.getPersistentDataContainer().set(escrowSlot(1), PersistentDataType.BYTE_ARRAY, marked(Material.DIAMOND, 64, marker).serializeAsBytes());
         return "ok";
     }
 
@@ -367,13 +365,27 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
      * inventory by an unlisted path while open keeps its tag until it is next opened.
      */
     private static @NotNull String staleTag(@NotNull Player player, int slot) {
-        ItemStack box = player.getInventory().getItem(slot);
-        if (box == null || !box.getType().name().endsWith("SHULKER_BOX")) {
+        ItemStack box = boxIn(player, slot);
+        if (box == null) {
             return "no box in slot " + slot;
         }
-        box.editPersistentDataContainer(pdc -> pdc.set(SESSION, PersistentDataType.STRING, UUID.randomUUID().toString()));
-        player.getInventory().setItem(slot, box);
+        tag(player, slot, box, UUID.randomUUID().toString());
         return "ok";
+    }
+
+    private static @Nullable ItemStack boxIn(@NotNull Player player, int slot) {
+        ItemStack item = player.getInventory().getItem(slot);
+        return item != null && Tag.SHULKER_BOXES.isTagged(item.getType()) ? item : null;
+    }
+
+    /** Tags the box with the session id, under PocketShulker's key, and puts it back in its slot. */
+    private static void tag(@NotNull Player player, int slot, @NotNull ItemStack box, @NotNull String session) {
+        box.editPersistentDataContainer(pdc -> pdc.set(SESSION, PersistentDataType.STRING, session));
+        player.getInventory().setItem(slot, box);
+    }
+
+    private static @NotNull NamespacedKey escrowSlot(int slot) {
+        return new NamespacedKey("pocketshulker", "escrow_slot_" + slot);
     }
 
     private static @NotNull String describe(@NotNull ItemStack item) {

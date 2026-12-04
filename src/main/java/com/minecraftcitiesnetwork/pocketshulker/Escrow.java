@@ -81,10 +81,10 @@ public final class Escrow {
      * empty, and its bytes are logged so an admin can still restore it.
      */
     public @Nullable Entry read(@NotNull Player player) {
-        PersistentDataContainer data = player.getPersistentDataContainer();
-        if (!data.has(this.sessionKey)) {
+        if (!has(player)) {
             return null;
         }
+        PersistentDataContainer data = player.getPersistentDataContainer();
         ItemStack[] slots = new ItemStack[BoxItems.SIZE];
         for (int i = 0; i < BoxItems.SIZE; i++) {
             slots[i] = readSlot(player, data, i);
@@ -103,23 +103,15 @@ public final class Escrow {
     }
 
     private @Nullable ItemStack readSlot(@NotNull Player player, @NotNull PersistentDataContainer data, int slot) {
-        byte[] bytes;
+        byte[] bytes = null;
         try {
             bytes = data.get(this.slotKeys[slot], PersistentDataType.BYTE_ARRAY);
-        } catch (RuntimeException wrongType) {
-            this.logger.severe(() -> player.getName() + "'s escrow slot " + slot + " is not an item ("
-                    + wrongType + "); skipping it.");
-            return null;
-        }
-        if (bytes == null) {
-            return null;
-        }
-        try {
-            return this.deserializer.apply(bytes);
+            return bytes == null ? null : this.deserializer.apply(bytes);
         } catch (RuntimeException unreadable) {
+            String saved = bytes == null ? "" : " Its bytes, base64, for ItemStack.deserializeBytes: "
+                    + Base64.getEncoder().encodeToString(bytes);
             this.logger.severe(() -> player.getName() + "'s escrow slot " + slot + " could not be read ("
-                    + unreadable + "); skipping it. Its bytes, base64, for ItemStack.deserializeBytes: "
-                    + Base64.getEncoder().encodeToString(bytes));
+                    + unreadable + "); skipping it." + saved);
             return null;
         }
     }
