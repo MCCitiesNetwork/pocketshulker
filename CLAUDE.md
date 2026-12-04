@@ -35,6 +35,10 @@ JUnit, Checkstyle). Every version is in `gradle/libs.versions.toml`; the project
 `gradle.properties`. Nothing is bundled, so there is no Shadow.
 
 - `src/main/java/.../pocketshulker/`: the plugin (`BoxSessions` holds the rules).
+- `src/test/java/`: unit tests. `ItemStack` needs a server, so `BoxSessionsTest` mocks `BoxItems`
+  (its methods are instance methods for that reason) and `EscrowTest` passes `Escrow` a failing
+  deserialiser. Keep those seams: they are the only tests of what a failure mid-open or
+  mid-restore leaves behind.
 - `src/e2ePlugin/`: a test-only companion plugin (`pst` commands: the conservation count, box
   and escrow inspection, misbehaving-plugin switches, `halt`). Staged onto the test server only.
 - `src/test/e2e/tests/`: the plugwright specs; `support/boxes.ts` holds the shared helpers.
