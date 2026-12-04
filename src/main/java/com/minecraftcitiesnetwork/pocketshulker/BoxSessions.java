@@ -66,7 +66,7 @@ public final class BoxSessions {
      * opening and closing as fast as it can send packets slowed the whole server.
      */
     public boolean open(@NotNull Player player, @NotNull EquipmentSlot hand) {
-        if (this.sessions.get(player.getUniqueId()) != null || this.escrow.read(player) != null) {
+        if (this.sessions.get(player.getUniqueId()) != null || this.escrow.has(player)) {
             return false;
         }
         int now = this.ticks.getAsInt();
@@ -83,28 +83,38 @@ public final class BoxSessions {
         ItemStack[] contents = this.items.contents(box);
         UUID id = UUID.randomUUID();
         ItemStack original = box.clone();
+        Inventory view = null;
+        boolean started = false;
+        InventoryView opened;
         try {
             this.escrow.write(player, id, contents);
             this.items.setContents(box, new ItemStack[BoxItems.SIZE]);
             this.items.setSessionTag(box, id);
             inventory.setItem(hand, box);
+
+            view = this.views.apply(this.items.title(box));
+            view.setContents(contents);
+            Session session = new Session(id, player.getUniqueId(), view);
+            System.arraycopy(contents, 0, session.escrowed(), 0, BoxItems.SIZE);
+            started = this.sessions.start(session);
+
+            this.lastOpened.put(player.getUniqueId(), now);
+            opened = player.openInventory(view);
         } catch (RuntimeException failure) {
             // All or nothing: a half-written escrow with the box still full would be handed out
-            // again on the next join, and an emptied box with half an escrow would lose the rest.
-            inventory.setItem(hand, original);
-            this.escrow.clear(player);
+            // again on the next join, an emptied box with half an escrow would lose the rest, and
+            // a session with no window would keep its locks on. Unless something already ended
+            // the session (a close handler run by openInventory): that put everything back, and
+            // doing it again would hand out a second copy.
+            if (!started || this.sessions.end(player.getUniqueId()) != null) {
+                if (view != null) {
+                    view.clear();
+                }
+                inventory.setItem(hand, original);
+                this.escrow.clear(player);
+            }
             throw failure;
         }
-
-        Inventory view = this.views.apply(this.items.title(box));
-        view.setContents(contents);
-        Session session = new Session(id, player.getUniqueId(), view);
-        System.arraycopy(contents, 0, session.escrowed(), 0, BoxItems.SIZE);
-        this.sessions.start(session);
-
-        this.lastOpened.put(player.getUniqueId(), now);
-
-        InventoryView opened = player.openInventory(view);
         if (opened == null || opened.getTopInventory() != view) {
             // Another plugin refused the window: put everything back.
             endOnClose(player, view);
@@ -203,7 +213,7 @@ public final class BoxSessions {
         for (List<ItemStack> list : List.of(event.getDrops(), event.getItemsToKeep())) {
             for (ItemStack item : list) {
                 if (session.id().equals(this.items.sessionTag(item))) {
-                    placed |= release(item, contents, placed);
+                    placed |= release(player, item, contents, placed);
                 }
             }
         }
@@ -215,8 +225,8 @@ public final class BoxSessions {
                     event.getDrops().add(item);
                 }
             }
+            this.escrow.clear(player);
         }
-        this.escrow.clear(player);
     }
 
     /** Puts back a box whose session never ended, because the server stopped without closing it. */
@@ -244,41 +254,57 @@ public final class BoxSessions {
 
     /**
      * Puts the contents into the box tagged with this session, wherever it is in the player's
-     * inventory or on their cursor. If it is not there, the contents go into the inventory and
-     * what does not fit is dropped at the player's feet. The escrow is cleared last, so a
-     * failure part way through leaves it for the next join to recover.
+     * inventory or on their cursor. If it is not there, or the session is not known (an escrow
+     * whose session id could not be read), the contents go into the inventory and what does not
+     * fit is dropped at the player's feet.
+     *
+     * <p>The escrow is cleared the moment the contents are in a box, or once they have all been
+     * given: from then on it is a second copy. Before that, a failure leaves it for the next join
+     * to recover.
      */
-    private void restoreToInventory(@NotNull Player player, @NotNull UUID session,
+    private void restoreToInventory(@NotNull Player player, @Nullable UUID session,
                                     @Nullable ItemStack @NotNull [] contents) {
+        if (session == null || !placeInTaggedBox(player, session, contents)) {
+            this.logger.warning(() -> "No box tagged " + session + " in " + player.getName()
+                    + "'s inventory; giving them its contents instead.");
+            give(player, contents);
+            this.escrow.clear(player);
+        }
+    }
+
+    /** Fills the inventory's or cursor's box tagged with this session, and untags them all. True if one took the contents. */
+    private boolean placeInTaggedBox(@NotNull Player player, @NotNull UUID session,
+                                     @Nullable ItemStack @NotNull [] contents) {
         PlayerInventory inventory = player.getInventory();
         boolean placed = false;
         for (int slot = 0; slot < inventory.getSize(); slot++) {
             ItemStack item = inventory.getItem(slot);
             if (session.equals(this.items.sessionTag(item))) {
-                placed |= release(item, contents, placed);
+                placed |= release(player, item, contents, placed);
                 inventory.setItem(slot, item);
             }
         }
         ItemStack cursor = player.getItemOnCursor();
         if (session.equals(this.items.sessionTag(cursor))) {
-            placed |= release(cursor, contents, placed);
+            placed |= release(player, cursor, contents, placed);
             player.setItemOnCursor(cursor);
         }
-        if (!placed) {
-            this.logger.warning(() -> "No box tagged " + session + " in " + player.getName()
-                    + "'s inventory; giving them its contents instead.");
-            give(player, contents);
-        }
-        this.escrow.clear(player);
+        return placed;
     }
 
-    /** Untags the box, and fills it unless the contents already went elsewhere. True if it took them. */
-    private boolean release(@NotNull ItemStack box, @Nullable ItemStack @NotNull [] contents, boolean alreadyPlaced) {
+    /**
+     * Untags the box, and fills it unless the contents already went elsewhere. True if it took
+     * them, in which case the escrow is cleared at once: the box is a live view of the slot or
+     * drop it sits in, so it already holds the contents, and the escrow is now a second copy.
+     */
+    private boolean release(@NotNull Player player, @NotNull ItemStack box,
+                            @Nullable ItemStack @NotNull [] contents, boolean alreadyPlaced) {
         this.items.clearSessionTag(box);
         if (alreadyPlaced || !this.items.isEmpty(box)) {
             return false;
         }
         this.items.setContents(box, contents);
+        this.escrow.clear(player);
         return true;
     }
 
