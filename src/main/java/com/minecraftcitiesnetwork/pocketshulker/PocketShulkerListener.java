@@ -44,8 +44,12 @@ public final class PocketShulkerListener implements Listener {
         this.boxSessions = boxSessions;
     }
 
+    private @Nullable Session sessionOf(@NotNull HumanEntity player) {
+        return this.sessions.get(player.getUniqueId());
+    }
+
     private boolean hasSession(@NotNull HumanEntity player) {
-        return this.sessions.get(player.getUniqueId()) != null;
+        return sessionOf(player) != null;
     }
 
     /**
@@ -75,8 +79,7 @@ public final class PocketShulkerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onOpen(@NotNull InventoryOpenEvent event) {
         Inventory inventory = event.getInventory();
-        if (BoxView.isBoxView(inventory)
-                && !isLiveViewOf(this.sessions.get(event.getPlayer().getUniqueId()), inventory)) {
+        if (BoxView.isBoxView(inventory) && !isLiveViewOf(sessionOf(event.getPlayer()), inventory)) {
             event.setCancelled(true);
         }
     }
@@ -85,7 +88,7 @@ public final class PocketShulkerListener implements Listener {
     public void onClick(@NotNull InventoryClickEvent event) {
         HumanEntity player = event.getWhoClicked();
         Inventory top = event.getView().getTopInventory();
-        Session session = this.sessions.get(player.getUniqueId());
+        Session session = sessionOf(player);
         if (BoxView.isBoxView(top) && !isLiveViewOf(session, top)) {
             // A box window whose session has ended: whatever went in would be lost with it.
             event.setCancelled(true);
@@ -122,7 +125,7 @@ public final class PocketShulkerListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onDrag(@NotNull InventoryDragEvent event) {
         Inventory top = event.getView().getTopInventory();
-        Session session = this.sessions.get(event.getWhoClicked().getUniqueId());
+        Session session = sessionOf(event.getWhoClicked());
         if (BoxView.isBoxView(top) && !isLiveViewOf(session, top) || isOpenBox(session, event.getOldCursor())) {
             event.setCancelled(true);
         }
@@ -130,7 +133,7 @@ public final class PocketShulkerListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onDrop(@NotNull PlayerDropItemEvent event) {
-        if (isOpenBox(this.sessions.get(event.getPlayer().getUniqueId()), event.getItemDrop().getItemStack())) {
+        if (isOpenBox(sessionOf(event.getPlayer()), event.getItemDrop().getItemStack())) {
             event.setCancelled(true);
         }
     }
