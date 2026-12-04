@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { box, count, escrow, give, giveBox, marker, openBox, ready } from './support/boxes.js';
+import { FULL, box, count, escrow, give, giveBox, marker, openBox, ready } from './support/boxes.js';
 
 /*
  * The plugin-made window, from the second research pass: bugs GUI and menu frameworks have fixed
@@ -8,8 +8,6 @@ import { box, count, escrow, give, giveBox, marker, openBox, ready } from './sup
  */
 
 type CreatePlayer = (options?: { username?: string }) => Promise<PlayerWrapper>;
-
-const FULL = ['0:DIAMOND:64', '1:DIAMOND:64', '2:DIAMOND:64'];
 
 async function click(player: PlayerWrapper, slot: number, button = 0, mode = 0): Promise<void> {
     await player.bot.clickWindow(slot, button, mode).catch(() => undefined);

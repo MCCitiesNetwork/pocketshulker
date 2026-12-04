@@ -6,6 +6,9 @@ import { expect, sleep, waitUntil, type PlayerWrapper, type ServerWrapper } from
  * dupe test: the count before an action equals the count after it.
  */
 
+/** What `giveBox` puts in a box of three stacks, as `box` reports it. */
+export const FULL = ['0:DIAMOND:64', '1:DIAMOND:64', '2:DIAMOND:64'];
+
 let markers = 0;
 
 /** A marker no other test in this run uses. */

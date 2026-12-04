@@ -1,12 +1,10 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { PLATFORM_Y, box, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
+import { FULL, PLATFORM_Y, box, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
 
 /*
  * Edges: fallbacks, other plugins, other players, mounts, portals, and the research-derived
  * cases (IDs refer to the spec's research table). Conservation holds in every test.
  */
-
-const FULL = ['0:DIAMOND:64', '1:DIAMOND:64', '2:DIAMOND:64'];
 
 function closeAny(player: PlayerWrapper): void {
     if (player.bot.currentWindow) {

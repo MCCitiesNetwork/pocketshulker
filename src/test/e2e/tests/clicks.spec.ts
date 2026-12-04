@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { box, count, give, giveBox, marker, openBox, type BoxState } from './support/boxes.js';
+import { FULL, box, count, give, giveBox, marker, openBox, type BoxState } from './support/boxes.js';
 
 /*
  * Every click mode, against the open box and against its contents. Window slots while a box is
@@ -49,8 +49,6 @@ async function finish(server: ServerWrapper, player: PlayerWrapper, s: Setup): P
     expect(state!.tagged).toBe(false);
     return state;
 }
-
-const FULL = ['0:DIAMOND:64', '1:DIAMOND:64', '2:DIAMOND:64'];
 
 test('mode 0: picking up the open box, left or right, is refused', async ({ player, server }) => {
     const s = await setup(server, player);

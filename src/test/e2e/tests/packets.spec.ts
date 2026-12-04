@@ -1,6 +1,6 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
 import { Vec3 } from 'vec3';
-import { PLATFORM_Y, box, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
+import { FULL, PLATFORM_Y, box, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
 
 /*
  * Packets a normal client would not send while a box is open: what a modified client sends.
@@ -8,7 +8,6 @@ import { PLATFORM_Y, box, clientOf, count, escrow, give, giveBox, itemJson, mark
  * The box is in hotbar 0 (window slot 54) with 3 marked stacks; 16 marked emeralds in hotbar 1.
  */
 
-const FULL = ['0:DIAMOND:64', '1:DIAMOND:64', '2:DIAMOND:64'];
 const NOWHERE = { x: 0, y: 0, z: 0 };
 
 interface Setup {

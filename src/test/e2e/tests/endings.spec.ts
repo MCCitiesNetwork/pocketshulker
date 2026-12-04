@@ -1,7 +1,7 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
 
 type CreatePlayer = (options?: { username?: string }) => Promise<PlayerWrapper>;
-import { box, clientOf, count, escrow, giveBox, marker, openBox, ready } from './support/boxes.js';
+import { FULL, box, clientOf, count, escrow, giveBox, marker, openBox, ready } from './support/boxes.js';
 
 /*
  * Every way a session ends. Each test: a box with 3 marked stacks in slot 0; open it; move one
@@ -196,7 +196,7 @@ test('an unreadable escrow is given back as far as it can be read, and does not 
     expect(await count(server, m)).toBe(192 + 64);
     again.bot.closeWindow(await openBox(again));
     await sleep(500);
-    expect(await box(server, again, 0)).toEqual({ tagged: false, contents: ['0:DIAMOND:64', '1:DIAMOND:64', '2:DIAMOND:64'] });
+    expect(await box(server, again, 0)).toEqual({ tagged: false, contents: FULL });
     expect(await count(server, m)).toBe(192 + 64);
 });
 
