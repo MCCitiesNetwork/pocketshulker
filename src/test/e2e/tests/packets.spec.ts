@@ -105,7 +105,9 @@ test('using the box on a block by packet places nothing', async ({ player, serve
 
 for (const target of ['armor_stand', 'item_frame', 'glow_item_frame', 'allay']) {
     test(`interacting with ${target === 'allay' ? 'an' : 'a'} ${target} by packet hands it nothing`, async ({ player, server }) => {
-        const extra = target.endsWith('item_frame') ? ',Facing:1b' : target === 'allay' ? ',NoAI:1b' : '';
+        // An armour stand with arms: one without refuses a box in the hand by itself, so the
+        // test would pass whether or not the lock held.
+        const extra = target.endsWith('item_frame') ? ',Facing:1b' : target === 'allay' ? ',NoAI:1b' : ',ShowArms:1b';
         await ready(server, player);
         await server.execute(`summon minecraft:${target} 1 ${PLATFORM_Y + 1} 0 {Tags:["pst"]${extra}}`);
         const s = await setup(server, player);

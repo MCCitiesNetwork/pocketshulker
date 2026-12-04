@@ -165,6 +165,8 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             }
             case "item" -> item(player(args[1]), Integer.parseInt(args[2]));
             case "plantescrow" -> plantEscrow(player(args[1]), args[2], Integer.parseInt(args[3]));
+            case "corruptescrow" -> corruptEscrow(player(args[1]), args[2]);
+            case "staletag" -> staleTag(player(args[1]), Integer.parseInt(args[2]));
             case "invsee" -> {
                 // What OpenInv or InvSee++ do: show an admin another player's own inventory.
                 yield player(args[1]).openInventory(player(args[2]).getInventory()) == null ? "refused" : "opened";
@@ -343,6 +345,34 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             player.getPersistentDataContainer().set(new NamespacedKey("pocketshulker", "escrow_slot_" + i),
                     PersistentDataType.BYTE_ARRAY, marked(Material.DIAMOND, 64, marker).serializeAsBytes());
         }
+        return "ok";
+    }
+
+    /**
+     * An escrow nothing can fully read: a session id that is not a UUID, slot 0 holding bytes
+     * that are not an item, and slot 1 a stack of 64 marked diamonds. What another plugin, a data
+     * editor, or a datapack removing an item can leave behind.
+     */
+    private static @NotNull String corruptEscrow(@NotNull Player player, @NotNull String marker) {
+        player.getPersistentDataContainer().set(ESCROW_SESSION, PersistentDataType.STRING, "not-a-session");
+        player.getPersistentDataContainer().set(new NamespacedKey("pocketshulker", "escrow_slot_0"),
+                PersistentDataType.BYTE_ARRAY, new byte[] {1, 2, 3});
+        player.getPersistentDataContainer().set(new NamespacedKey("pocketshulker", "escrow_slot_1"),
+                PersistentDataType.BYTE_ARRAY, marked(Material.DIAMOND, 64, marker).serializeAsBytes());
+        return "ok";
+    }
+
+    /**
+     * Tags the box in the slot with a session that no longer exists, as a box that left the
+     * inventory by an unlisted path while open keeps its tag until it is next opened.
+     */
+    private static @NotNull String staleTag(@NotNull Player player, int slot) {
+        ItemStack box = player.getInventory().getItem(slot);
+        if (box == null || !box.getType().name().endsWith("SHULKER_BOX")) {
+            return "no box in slot " + slot;
+        }
+        box.editPersistentDataContainer(pdc -> pdc.set(SESSION, PersistentDataType.STRING, UUID.randomUUID().toString()));
+        player.getInventory().setItem(slot, box);
         return "ok";
     }
 
