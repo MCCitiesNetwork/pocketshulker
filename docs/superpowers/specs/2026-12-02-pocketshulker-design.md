@@ -51,7 +51,8 @@ A player opens a box when all of these hold:
 - the player has `pocketshulker.use` (default `true`);
 - the player has no open session;
 - the player has no escrow left behind by a crash (see Recovery). This cannot normally happen,
-  because recovery runs on join; the check makes the order not matter;
+  because recovery runs on join; the check makes the order not matter. It looks only at whether
+  the session key is present, so it reads no slot and cannot fail on one that is unreadable;
 - the box is not locked: its block state is `Lockable` and `isLocked()` is false. Paper 26.3's
   data component API does not expose `minecraft:lock`, so it is read through `BlockStateMeta`;
 - the box has no `CONTAINER_LOOT` component. A box whose loot has not been rolled is refused,
@@ -76,6 +77,14 @@ Opening, in this order:
 7. `player.openInventory(view)`. If the open fails (another plugin cancelled `InventoryOpenEvent`
    and the player's open view is not ours), end the session immediately, which puts everything
    back.
+
+Steps 3 to 7 are all or nothing. If any of them throws, the session is ended if it was
+registered, the view is emptied, the original item goes back into the hand, and the escrow is
+cleared. Left half done, an emptied box with no session would block every later open until the
+player rejoined, and a session with no window would keep its locks on. One exception: if the
+session was already ended by the time the failure arrives (a close handler run inside
+`openInventory`), that ending has already put everything back, and doing it again would hand out
+a second copy, so nothing more is done.
 
 The plugin creates the view, and Paper backs it with a vanilla `ShulkerBoxMenu`, which refuses
 shulker boxes. Nesting a box in a box is prevented by vanilla. Verified on 26.3 build 273, by
@@ -102,10 +111,23 @@ click and by shift-click.
     so it can be unit-tested;
   - `InventoryDragEvent` is cancelled when the dragged cursor item is the box;
   - `PlayerDropItemEvent` is cancelled when the dropped item is the box;
-  - `PlayerSwapHandItemsEvent`, `PlayerItemHeldEvent`, `PlayerInteractEvent` and
-    `PlayerInteractEntityEvent` are cancelled outright. They only arrive while a container is open
-    from a modified client or through raw packets, and cancelling `PlayerInteractEvent` also stops
-    the box being placed as a block;
+  - "The box" in these three is the item tagged with the live session's id, not any tagged item.
+    A tag can outlive its session (see No residue), and such a box has nothing to protect;
+  - `PlayerSwapHandItemsEvent`, `PlayerItemHeldEvent`, `PlayerInteractEntityEvent` and
+    `PlayerInteractAtEntityEvent` are cancelled outright. They only arrive while a container is
+    open from a modified client or through raw packets. The interact-at event has a handler list
+    of its own, so a listener on `PlayerInteractEntityEvent` never sees it, and it is the one that
+    moves items onto an armour stand. On 26.3 build 273 the server fires it after the plain
+    interact event, already cancelled if that one was, so the first lock alone held; observed
+    with a probe listener. That is an implementation detail, so it is locked in its own right. A
+    live test with the plain lock removed put the box on an armour stand with arms; with only the
+    interact-at lock, nothing moved. Cancelling it also stops the armour stand manipulate event,
+    which comes after it;
+  - `PlayerInteractEvent` is cancelled outright, except `Action.PHYSICAL`: a click on air or a
+    block only arrives with a window open from a modified client, and cancelling it also stops
+    the box being placed as a block. A physical interaction (a pressure plate, a tripwire,
+    trampling farmland) arrives whenever the player is moved onto one, by water, knockback or a
+    piston, and it cannot move the box;
   - `PlayerPickItemEvent` is cancelled outright: pick block and pick entity move hotbar items
     server-side through this event alone.
 - **Window guards.** Unlike the locks, these follow the window, not the session: a `BoxView`
@@ -147,7 +169,13 @@ items counted of 192) before the fix.
    cloning, and the clone stays empty.
 4. If none was found, add the contents to the player's inventory with `addItem`. Drop what does
    not fit at the player's location. On death, add it to the drops list instead.
-5. Clear the player's escrow.
+5. Clear the player's escrow as soon as the contents are in a box (step 2), or once they have
+   all been added (step 4). From that moment the escrow is a second copy of them, so a failure
+   later in the restore must not leave it for the next join to hand out again. A failure before
+   that moment leaves it in place, for the next join to recover.
+
+   The box filled in step 2 is a live view of its inventory slot or drop (Paper's `getItem`
+   returns a mirror), so it holds the contents as soon as they are written, before `setItem`.
 
 Where to look:
 
@@ -172,6 +200,17 @@ On `PlayerJoinEvent`, if the player has an escrow, a previous session never ende
 crashed or was killed while a box was open. Restore it, looking in the inventory, which is
 exactly the close path.
 
+Reading an escrow never throws. Another plugin or a data editor can put anything under its keys,
+and an item can stop being readable after a datapack or version change; a throw here once left
+the escrow in place for good, and with it the check that refuses every open. So:
+
+- a session id that is not a UUID (or not a string) reads as unknown, and the contents are given
+  back loose, as when no tagged box is found. The box it belonged to, if any, keeps a tag that
+  matches nothing, which is inert;
+- a slot that cannot be read is skipped and logged at `SEVERE` with its bytes in base64, so an
+  administrator can still restore it with `ItemStack.deserializeBytes`;
+- the escrow is then cleared, like any other.
+
 ### No residue
 
 After a session ends normally, the box is exactly what it was, plus whatever the player changed
@@ -179,7 +218,8 @@ inside it. The tag is removed, and an emptied PDC must leave no empty `custom_da
 test compares item components before and after for a new box, a named box and a full box. A tag
 remains only in two cases. If a crash happened while the box was open, recovery removes it on
 join. If the box left the player's inventory by an unlisted path, it is removed the next time
-that box is opened. In both cases the tag is inert and the box holds no contents.
+that box is opened. In both cases the tag is inert and the box holds no contents: the locks
+compare a tag against the live session's id, so a stale one never stops the box being moved.
 
 ## Architecture
 
@@ -189,8 +229,8 @@ subpackages.
 | Type | Kind | Responsibility |
 | --- | --- | --- |
 | `PocketShulkerPlugin` | `JavaPlugin` | Wiring: keys, `BoxSessions`, the listener, the sync task. `onDisable` ends every session. |
-| `BoxItems` | `final` utility | On an item: `isOpenable`, `contents`, `setContents`, `sessionTag`, `setSessionTag`, `clearSessionTag`. |
-| `Escrow` | `final` class over a `NamespacedKey` pair | On a player's PDC: `write(player, id, contents)`, `read(player)` returning a nullable `Escrow.Entry`, `clear(player)`. Contents are `ItemStack.serializeItemsAsBytes`. |
+| `BoxItems` | `final` class | On an item: `isOpenable`, `contents`, `setContents`, `isEmpty`, `title`, `sessionTag`, `setSessionTag`, `clearSessionTag`. Instance methods, so `BoxSessions` can be unit-tested with a mock of it. |
+| `Escrow` | `final` class over the escrow keys | On a player's PDC: `write(player, id, contents)`, `writeSlot`, `has(player)`, `read(player)` returning a nullable `Escrow.Entry` and never throwing, `clear(player)`. Slots are `ItemStack.serializeAsBytes`, read back through an injected deserialiser so a failing read can be unit-tested. |
 | `Session` | record | `(UUID id, UUID player, Inventory view, ItemStack[] escrowed)`: `escrowed` is what was last written to the escrow per slot |
 | `BoxView` | `InventoryHolder` | Marks a box window, so the window guards recognise it after its session ends |
 | `Sessions` | `final` class | The registry: `start(Session)` returns false if one exists; `end(UUID player)` removes and returns it, `null` the second time; `get`; `all`. No Bukkit calls, so it is unit-tested. |
@@ -212,6 +252,8 @@ its constructor: the `Logger`, the `NamespacedKey`s, and `Sessions`.
 - **Fallback restore** (no tagged box found): `WARNING`, naming the player and the session id.
   This is the signal that something took a box out by an unlisted path.
 - **Recovery on join:** `WARNING`. A crash happened mid-session.
+- **Unreadable escrow:** `WARNING` for a session id that cannot be read; `SEVERE` for a slot
+  that cannot be read, with its bytes in base64.
 - Nothing logged on the normal path.
 
 ## Conventions that apply
@@ -277,10 +319,11 @@ Spec files under `src/test/e2e/tests/`:
   refused boxes (locked, unrolled loot, no permission); right-clicking a block places the box.
 - `clicks.spec.ts`: every click mode, 0 to 6, against the open box and against its contents:
   pickup, shift, number key into and out of the box's slot, off-hand swap (button 40), clone,
-  throw (Q and Ctrl+Q, inside and outside the window), drag, double-click collect; and nesting a
-  box in a box.
+  throw (Q and Ctrl+Q, inside and outside the window), drag, double-click collect; nesting a
+  box in a box; and a box whose tag outlived its session moving freely while another is open.
 - `packets.spec.ts`: raw packets while a box is open: drop item, swap hands, held slot change,
-  use item, use item on a block, interact with an entity (an item frame and an armour stand),
+  use item, use item on a block, interact with an entity (an item frame, an allay, and an armour
+  stand with arms: one without refuses a box by itself, so it would not test the lock),
   a second open, window clicks with a stale window id and a stale state id, and a click after
   close. Cheat-client cases too: a burst of 100 clicks with no waiting, 20 open requests in a
   row, a click whose carried item and changed slots are forged, slot numbers out of range, and
@@ -289,10 +332,11 @@ Spec files under `src/test/e2e/tests/`:
   These tests check that this holds.
 - `endings.spec.ts`: close; quit; quit in the same tick as a click; kick; death with and without
   `keepInventory`; another inventory forced open; teleport and world change; gamemode change; the
-  plugin disabled through server stop and start.
+  plugin disabled through server stop and start; and an unreadable escrow on join (a session id
+  that is not one, an unreadable slot), which gives back what it can and leaves boxes openable.
 - `edges.spec.ts`: a full inventory on the fallback restore; the box removed by `/clear` and by
   `/item replace` while open; bundles inside the box; two players at once; 50 open, move, close
-  cycles in a row.
+  cycles in a row; a pressure plate under a player with a box open still triggering.
 - `races.spec.ts`: packets racing a death, a disconnect, a second login and Paper's spam kick; a
   window never closed; and the races again at 2 ticks per second.
 - Crash and stop, `./gradlew crashTest` (`src/test/e2e/crash/crash-test.mjs`). Plugwright cannot
@@ -342,7 +386,7 @@ obliviate-invs, and Geyser's container translation. Tests are in `windows.spec.t
 | Clicks into a window whose session ended | **Loss found and fixed.** Such windows refuse clicks and drags. |
 | Opening a box window for another player | **Fixed.** Only a window's own session may open it. |
 | Another box carrying a malformed session tag | **Dupe found and fixed.** The tag reader threw part way through a restore, leaving the escrow to be handed out again on join. It now treats anything that is not a session id as no tag. |
-| A failure part way through opening | **Fixed.** Opening is all or nothing: on any exception, the original box is put back and the escrow cleared. |
+| A failure part way through opening | **Fixed.** Opening is all or nothing: on any exception, the original box is put back and the escrow cleared. At first this covered only the escrow and the item, not the window and the session; a code review found it, and now it covers every step up to the window opening. |
 | Another plugin closing the window inside a drag, before or after us | Tested; nothing lost. Predicted from Paper's code, not borne out on the server. |
 | An admin taking the box out through an inventory viewer (OpenInv style) | Tested. The admin gets the empty box; the contents stay with the player. |
 | Creative slot writes while a box is open | Tested. Refused before PocketShulker's lock is reached. |
@@ -392,13 +436,21 @@ Thin, by necessity: `ItemStack` needs a running server, and MockBukkit is not us
 - `SessionsTest`: one session per player, ending is once only, `all` reflects what is open. The
   `Inventory` in a session is a Mockito mock, because the interface is too large to fake.
 - `MovesBoxTest`: the click decision for every `ClickType` against each place the box can be.
+- `BoxSessionsTest`: the order of the steps that open and end a session, with every Bukkit object
+  a Mockito mock: what a failure at each step leaves behind. A live server cannot make these
+  steps fail, so this is the only place they are tested.
+- `EscrowTest`: reading an escrow whose session id or slots cannot be read.
 
 ## Error handling
 
 - Opening throws nothing to the player. A box that cannot be opened is simply not opened, and the
   click does what vanilla does.
-- No exception is caught on the restore path. If one were thrown mid-restore, the escrow is still
-  in place and the next join recovers it. Escrow is cleared last for exactly this reason.
+- A failure while opening undoes the open (see Opening) and is then rethrown, so it is logged.
+- No exception is caught on the restore path. The escrow is cleared at the moment the contents
+  are in a box or the drops, not at the end: before that moment a failure leaves the escrow for
+  the next join to recover, and after it the escrow would be a second copy. Clearing it last, as
+  first written, duplicated the contents when a later step failed.
+- Reading an escrow never throws (see Recovery).
 
 ## Known limitations
 
