@@ -175,16 +175,25 @@ items counted of 192) before the fix.
    that moment leaves it in place, for the next join to recover.
 
    The box filled in step 2 is a live view of its inventory slot or drop, so it holds the
-   contents as soon as they are written, before `setItem`. Checked in the bytecode of 26.3 build
-   273: `CraftInventory.getItem(int)` (which `CraftInventoryPlayer` does not override) and
-   `CraftHumanEntity.getItemOnCursor()` both return `CraftItemStack.asBukkitMirror`. The
-   `setItem` and `setItemOnCursor` that follow are therefore redundant on this build. If a
-   later build returned copies, the clear would have to move after them.
+   contents as soon as they are written. Checked in the bytecode of 26.3 build 273:
+   `CraftInventory.getItem(int)` (which `CraftInventoryPlayer` does not override) and
+   `CraftHumanEntity.getItemOnCursor()` both return `CraftItemStack.asBukkitMirror`. If a later
+   build returned copies, the restore would have to write the box back, and clear the escrow
+   after that.
+
+   Nothing is written back, and that matters. `CraftInventoryPlayer.setItem` sends the client
+   the slot at once, outside the inventory menu's record of what the client was last sent. The
+   first version wrote the box back after filling it. A player who closed the box and pressed Q
+   within the same tick had the drop handled straight after; the end-of-tick sync, comparing
+   against its own record, found nothing to correct, and the client kept showing a box that was
+   on the ground. Nothing was duplicated, but the client was wrong until the slot was next
+   touched. A live test reproduced it. With the edit to the live view alone, the end-of-tick
+   sync sends the client the filled box like any other change.
 
 Where to look:
 
 - **Inventory:** every slot of `PlayerInventory` by index, including armour and off hand, through
-  `getItem(i)` and `setItem(i, item)`, plus the cursor.
+  `getItem(i)`, editing the live item in place (see step 5), plus the cursor.
 - **Death:** `PlayerDeathEvent.getDrops()`, and `getItemsToKeep()` when `getKeepInventory()` is
   true.
 
@@ -341,6 +350,12 @@ Spec files under `src/test/e2e/tests/`:
 - `edges.spec.ts`: a full inventory on the fallback restore; the box removed by `/clear` and by
   `/item replace` while open; bundles inside the box; two players at once; 50 open, move, close
   cycles in a row; a pressure plate under a player with a box open still triggering.
+- `clientview.spec.ts`: what the client is shown, not only what the server has. After every
+  ending that refills the box, the client's copy of the slot must equal the server's; and a
+  close followed by a key in the same tick must not leave the client showing an item that is
+  not there. The bot does not predict as a real client does, so each test applies the client's
+  prediction itself, and a control with no box session shows the emulation is sound. Added
+  after a player saw a box on the ground and in their hand at once.
 - `races.spec.ts`: packets racing a death, a disconnect, a second login and Paper's spam kick; a
   window never closed; and the races again at 2 ticks per second.
 - Crash and stop, `./gradlew crashTest` (`src/test/e2e/crash/crash-test.mjs`). Plugwright cannot

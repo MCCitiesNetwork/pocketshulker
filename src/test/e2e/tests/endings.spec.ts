@@ -1,7 +1,6 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
 
-type CreatePlayer = (options?: { username?: string }) => Promise<PlayerWrapper>;
-import { FULL, box, clientOf, conserved, count, escrow, giveBox, marker, openBox, ready } from './support/boxes.js';
+import { FULL, box, clientOf, conserved, count, escrow, giveBox, marker, openBox, rejoin } from './support/boxes.js';
 
 /*
  * Every way a session ends. Each test: a box with 3 marked stacks in slot 0; open it; move one
@@ -19,25 +18,6 @@ async function openAndTakeOne(server: ServerWrapper, player: PlayerWrapper, m: s
     await player.bot.clickWindow(27, 0, 0);
     await sleep(250);
     return window;
-}
-
-/** Waits until the server no longer has the player online. */
-async function gone(server: ServerWrapper, player: PlayerWrapper): Promise<void> {
-    const deadline = Date.now() + 10000;
-    while ((await server.execute('list')).includes(player.username)) {
-        if (Date.now() > deadline) {
-            throw new Error(`${player.username} is still online`);
-        }
-        await sleep(200);
-    }
-}
-
-/** The same player, joining again. */
-async function rejoin(server: ServerWrapper, player: PlayerWrapper, createPlayer: CreatePlayer): Promise<PlayerWrapper> {
-    await gone(server, player);
-    const again = await createPlayer({ username: player.username });
-    await ready(server, again);
-    return again;
 }
 
 async function expectRestored(server: ServerWrapper, player: PlayerWrapper, slot = 0): Promise<void> {

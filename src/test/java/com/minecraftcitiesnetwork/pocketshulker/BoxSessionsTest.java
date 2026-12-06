@@ -66,14 +66,35 @@ class BoxSessionsTest {
     // Ending: the escrow is a second copy of the contents from the moment they are in the box.
 
     @Test
-    void theEscrowIsClearedAsSoonAsTheBoxIsFilledEvenIfPuttingItBackThenFails() {
+    void theEscrowIsClearedAsSoonAsTheBoxIsFilledEvenIfALaterStepFails() {
         openBoxInSlotZero();
-        Mockito.doThrow(new IllegalStateException("setItem")).when(this.inventory).setItem(0, this.box);
+        // A creative clone of the box, later in the inventory, whose untagging fails.
+        ItemStack clone = Mockito.mock(ItemStack.class);
+        Mockito.when(this.inventory.getItem(1)).thenReturn(clone);
+        Mockito.when(this.items.sessionTag(clone)).thenReturn(this.sessionId);
+        Mockito.doThrow(new IllegalStateException("clearSessionTag")).when(this.items).clearSessionTag(clone);
 
         Assertions.assertThrows(IllegalStateException.class, () -> this.boxSessions.endIfOpen(this.player));
 
         Mockito.verify(this.items).setContents(ArgumentMatchers.eq(this.box), ArgumentMatchers.any());
         Mockito.verify(this.escrow).clear(this.player);
+    }
+
+    /**
+     * The box is a live view of its slot, so filling it is enough. Writing it back sends the
+     * client the slot at once, outside the server's record of what the client was last sent: a
+     * drop handled in the same tick then leaves the client showing a box that is on the ground.
+     */
+    @Test
+    void restoringWritesNothingBackIntoTheSlotOrTheCursor() {
+        openBoxInSlotZero();
+        Mockito.when(this.player.getItemOnCursor()).thenReturn(this.box);
+
+        this.boxSessions.endIfOpen(this.player);
+
+        Mockito.verify(this.items).setContents(ArgumentMatchers.eq(this.box), ArgumentMatchers.any());
+        Mockito.verify(this.inventory, Mockito.never()).setItem(ArgumentMatchers.anyInt(), ArgumentMatchers.any());
+        Mockito.verify(this.player, Mockito.never()).setItemOnCursor(ArgumentMatchers.any());
     }
 
     @Test

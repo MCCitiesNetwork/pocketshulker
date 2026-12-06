@@ -403,7 +403,8 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
                 }
             }
         }
-        return "type=" + item.getType() + " tagged=" + tagged + " contents=[" + String.join(",", entries) + "]";
+        return "type=" + item.getType() + " count=" + item.getAmount() + " tagged=" + tagged
+                + " contents=[" + String.join(",", entries) + "]";
     }
 
     private @NotNull String perm(@NotNull Player player, @NotNull String node, boolean value) {
