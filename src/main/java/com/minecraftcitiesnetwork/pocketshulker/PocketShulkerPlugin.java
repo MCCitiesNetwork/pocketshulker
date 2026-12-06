@@ -31,7 +31,13 @@ public final class PocketShulkerPlugin extends JavaPlugin {
                     holder.bind(view);
                     return view;
                 },
-                Bukkit::getPlayer, Bukkit::getCurrentTick, getLogger());
+                Bukkit::getPlayer,
+                player -> getServer().getScheduler().runTask(this, () -> {
+                    if (player.isOnline()) {
+                        player.updateInventory();
+                    }
+                }),
+                Bukkit::getCurrentTick, getLogger());
         this.boxSessions = boxes;
 
         getServer().getPluginManager().registerEvents(new PocketShulkerListener(sessions, items, boxes), this);
