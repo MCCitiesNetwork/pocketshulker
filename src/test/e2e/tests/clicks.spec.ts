@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { FULL, box, count, give, giveBox, marker, openBox, type BoxState } from './support/boxes.js';
+import { FULL, box, count, expectNoWarnings, give, giveBox, marker, openBox, type BoxState } from './support/boxes.js';
 
 /*
  * Every click mode, against the open box and against its contents. Window slots while a box is
@@ -50,6 +50,7 @@ async function finish(server: ServerWrapper, player: PlayerWrapper, s: Setup): P
     const state = await box(server, player, 0);
     expect(state).not.toBeNull();
     expect(state!.tagged).toBe(false);
+    await expectNoWarnings(server);
     return state;
 }
 
@@ -127,6 +128,7 @@ test('mode 2 with button 40: a box open from the off hand cannot be swapped into
 
     expect(await count(server, m)).toBe(before);
     expect(await box(server, player, 40)).toEqual({ tagged: false, contents: FULL });
+    await expectNoWarnings(server);
 });
 
 test('mode 3: middle-click clone in survival creates nothing', async ({ player, server }) => {
@@ -213,4 +215,36 @@ test('a box still tagged by a session long gone moves freely while another box i
     expect((await finish(server, player, s))?.contents).toEqual(FULL);
     expect(await box(server, player, 2)).toBeNull();
     expect(await box(server, player, 12)).toEqual({ tagged: true, contents: [] });
+});
+
+test('mode 2: a number key aimed at a main-inventory or hotbar slot cannot take the box out', async ({ player, server }) => {
+    const s = await setup(server, player);
+    // Key 1 (hotbar 0, the box) on an empty main-inventory slot, and on the emeralds' hotbar slot.
+    await click(player, 27, 0, 2);
+    await click(player, EMERALDS, 0, 2);
+    expect((await finish(server, player, s))?.contents).toEqual(FULL);
+});
+
+test('mode 2 with button 40: a box open from the off hand cannot be swapped onto an inventory slot', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    await give(server, player, 'emerald', 16, m);
+    await server.execute(`item replace entity ${player.username} weapon.offhand from entity ${player.username} hotbar.0`);
+    await server.execute(`item replace entity ${player.username} hotbar.0 with air`);
+    await sleep(250);
+    const before = await count(server, m);
+    await openBox(player, true);
+
+    // An empty main-inventory slot, the empty hotbar slot, and the emeralds.
+    await click(player, 27, 40, 2);
+    await click(player, BOX, 40, 2);
+    await click(player, EMERALDS, 40, 2);
+    if (player.bot.currentWindow) {
+        player.bot.closeWindow(player.bot.currentWindow);
+    }
+    await sleep(500);
+
+    expect(await count(server, m)).toBe(before);
+    expect(await box(server, player, 40)).toEqual({ tagged: false, contents: FULL });
+    await expectNoWarnings(server);
 });

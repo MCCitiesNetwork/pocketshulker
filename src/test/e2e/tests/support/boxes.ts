@@ -134,11 +134,27 @@ export async function escrow(server: ServerWrapper, player: PlayerWrapper): Prom
 }
 
 /**
+ * What PocketShulker has logged at WARNING or above since this was last called, which it then
+ * forgets. It warns only when it falls back: contents given back loose, or a box left open by a
+ * crash. So an ending that should be ordinary must leave nothing here, and a test that only
+ * counts items still learns whether the contents went back into the box.
+ */
+export async function warnings(server: ServerWrapper): Promise<string> {
+    return (await server.execute('pst warnings')).trim();
+}
+
+export async function expectNoWarnings(server: ServerWrapper): Promise<void> {
+    expect(await warnings(server)).toBe('warnings=0');
+}
+
+/**
  * Puts a box in the player's first free slot, holding `stacks` stacks of 64 marked diamonds from
- * slot 0 on. Waits for the player to be loaded first, so the box can be used right away.
+ * slot 0 on. Waits for the player to be loaded first, so the box can be used right away. Every
+ * test starts here, so it also forgets any warnings logged before the test.
  */
 export async function giveBox(server: ServerWrapper, player: PlayerWrapper, m: string, stacks: number, name?: string): Promise<void> {
     await ready(server, player);
+    await warnings(server);
     await server.execute(`pst givebox ${player.username} ${m} ${stacks}${name ? ' ' + name : ''}`);
     await sleep(250);
 }
