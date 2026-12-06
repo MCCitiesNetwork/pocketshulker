@@ -84,11 +84,25 @@ export function windowSlotOf(bukkitSlot: number): number {
 }
 
 /**
+ * Where the client keeps a Bukkit inventory slot. With a container window open, the main
+ * inventory and hotbar are part of that window, and the bot applies the server's updates to them
+ * there, copying them into its own inventory only when the window closes. Armour and the off hand
+ * are not in a container window, so they stay in the bot's inventory.
+ */
+function clientItem(player: PlayerWrapper, bukkitSlot: number): any {
+    const window: any = player.bot.currentWindow;
+    if (window && window !== player.bot.inventory && bukkitSlot < 36) {
+        return window.slots[window.inventoryStart + (bukkitSlot < 9 ? 27 + bukkitSlot : bukkitSlot - 9)];
+    }
+    return player.bot.inventory.slots[windowSlotOf(bukkitSlot)];
+}
+
+/**
  * The item in a Bukkit inventory slot as the client was last told it is: what a player would
- * see. Read from the bot's own copy of its inventory, which only packets from the server change.
+ * see. Read from the bot's own copy, which only packets from the server change.
  */
 export function clientSlot(player: PlayerWrapper, bukkitSlot: number): SlotView | null {
-    const item: any = player.bot.inventory.slots[windowSlotOf(bukkitSlot)];
+    const item: any = clientItem(player, bukkitSlot);
     if (!item) {
         return null;
     }

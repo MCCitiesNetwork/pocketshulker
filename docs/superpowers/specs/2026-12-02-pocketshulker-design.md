@@ -367,7 +367,11 @@ Spec files under `src/test/e2e/tests/`:
 - `clientview.spec.ts`: what the client is shown, not only what the server has. After every
   ending that refills the box, the client's copy of the slot must equal the server's; and a
   close followed by a key in the same tick must not leave the client showing an item that is
-  not there, whether the box was refilled or the contents were given back loose. The bot does not predict as a real client does, so each test applies the client's
+  not there, whether the box was refilled or the contents were given back loose. The latency
+  gap too: drop, swap-hands and scroll pressed after the right-click but before the window
+  arrives, the same keys sent with the window open, and swap, scroll and place in the same tick
+  as the close. With a container window open the bot keeps the player's own slots in that
+  window, so the helpers read them from there. The bot does not predict as a real client does, so each test applies the client's
   prediction itself, and a control with no box session shows the emulation is sound. Added
   after a player saw a box on the ground and in their hand at once.
 - `races.spec.ts`: packets racing a death, a disconnect, a second login and Paper's spam kick; a
