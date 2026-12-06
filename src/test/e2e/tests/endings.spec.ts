@@ -162,6 +162,7 @@ test('a box left open by a crash is put back when the player joins', async ({ pl
     expect(await box(server, again, 0)).toEqual({ tagged: false, contents: ['0:DIAMOND:64', '1:DIAMOND:64'] });
     expect(await escrow(server, again)).toBe(false);
     expect(await count(server, m)).toBe(128);
+    expect(await warnings(server)).toContain('had a box open when the server last stopped');
 });
 
 test('an unreadable escrow is given back as far as it can be read, and does not stop boxes opening', async ({ player, server, createPlayer }) => {
@@ -177,6 +178,9 @@ test('an unreadable escrow is given back as far as it can be read, and does not 
     expect(await count(server, m)).toBe(192 + 64);
     await conserved(server, m, async () => again.bot.closeWindow(await openBox(again)));
     expect(await box(server, again, 0)).toEqual({ tagged: false, contents: FULL });
+    const logged = await warnings(server);
+    expect(logged).toContain('no readable session id');
+    expect(logged).toContain('slot 0 could not be read');
 });
 
 test('disabling the plugin with a box open restores it', async ({ player, server }) => {

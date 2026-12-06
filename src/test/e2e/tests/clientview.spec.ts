@@ -104,6 +104,7 @@ test('after recovery on join, the client sees the box refilled', async ({ player
 
     await expectClientMatchesServer(server, again, 0);
     expect(clientSlot(again, 0)?.contents).toEqual(['0:DIAMOND:64', '1:DIAMOND:64']);
+    expect(await warnings(server)).toContain('had a box open when the server last stopped');
 });
 
 test('after the plugin is disabled with a box open, the client sees the box refilled', async ({ player, server }) => {
@@ -187,6 +188,7 @@ test('a fallback restore followed by a drop in the same moment leaves the client
     await expectClientMatchesServer(server, player, 0, 1, 2);
     expect(await count(server, m)).toBe(before);
     await removeTestEntities(server);
+    expect(await warnings(server)).toContain('No box tagged');
 });
 
 // The latency gap: keys pressed after the right-click, before the window has reached the client.
