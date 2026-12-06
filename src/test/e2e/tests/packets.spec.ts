@@ -1,9 +1,11 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
 import { Vec3 } from 'vec3';
-import { FULL, PLATFORM_Y, box, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
+import { FULL, PLATFORM_Y, box, clientOf, count, escrow, expectNoWarnings, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
 
 /*
- * Packets a normal client would not send while a box is open: what a modified client sends.
+ * Packets a normal client does not send with a box window on screen: what a modified client sends.
+ * (A normal client sends some of them between the right-click and the window arriving;
+ * clientview.spec.ts covers that moment.)
  * Each test checks conservation over the whole test and that the box ends untagged in slot 0.
  * The box is in hotbar 0 (window slot 54) with 3 marked stacks; 16 marked emeralds in hotbar 1.
  */
@@ -47,6 +49,7 @@ async function finish(server: ServerWrapper, player: PlayerWrapper, s: Setup, co
         expect(state?.contents).toEqual(contents);
     }
     expect(await escrow(server, player)).toBe(false);
+    await expectNoWarnings(server);
 }
 
 async function heldSlot(server: ServerWrapper, player: PlayerWrapper): Promise<string> {
@@ -268,4 +271,29 @@ test('recipe-book placement into the box or the player window moves nothing', as
     }
     await sleep(500);
     await finish(server, player, s);
+});
+
+test('a dead player using the box, before respawning, opens nothing', async ({ player, server }) => {
+    await server.execute('gamerule keep_inventory true');
+    try {
+        const s = await setup(server, player, false);
+        // Sent as the death reaches the client, ahead of the bot's own automatic respawn.
+        let sent = false;
+        clientOf(player).prependListener('update_health', (packet: any) => {
+            if (packet.health <= 0 && !sent) {
+                sent = true;
+                for (let i = 0; i < 3; i++) {
+                    send(player, 'use_item', { hand: 0, sequence: i, rotation: { x: 0, y: 0 } });
+                }
+            }
+        });
+        await server.execute(`kill ${player.username}`);
+        await sleep(1500);
+
+        expect(sent).toBe(true);
+        expect(player.bot.currentWindow?.type).not.toBe('minecraft:shulker_box');
+        await finish(server, player, s);
+    } finally {
+        await server.execute('gamerule keep_inventory false');
+    }
 });

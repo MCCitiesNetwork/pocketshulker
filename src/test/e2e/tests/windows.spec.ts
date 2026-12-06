@@ -65,9 +65,13 @@ for (const [when, hook] of [['before', 'closeondrag'], ['after', 'closeondraglat
 for (const [kind, value] of [['a malformed string', '"x"'], ['a number', '1']] as const) {
     test(`another box whose session tag is ${kind} cannot make a closed box come back twice`, async ({ player, server, createPlayer }) => {
         const m = marker();
-        await giveBox(server, player, m, 3);
-        // Possible only through commands, creative or another plugin; it must still not dupe.
+        // Possible only through commands, creative or another plugin; it must still not dupe. In
+        // hotbar 0, before the real box in hotbar 1, so the restore reads its tag first: after
+        // the real box is filled, a throw could no longer leave the escrow behind.
+        await ready(server, player);
         await server.execute(`give ${player.username} shulker_box[custom_data={PublicBukkitValues:{"pocketshulker:session":${value}}}]`);
+        await giveBox(server, player, m, 3);
+        player.bot.setQuickBarSlot(1);
         await sleep(250);
 
         const window = await openBox(player);
@@ -77,15 +81,18 @@ for (const [kind, value] of [['a malformed string', '"x"'], ['a number', '1']] a
 
         expect(await count(server, m)).toBe(192);
         expect(await escrow(server, again)).toBe(false);
-        expect(await box(server, again, 0)).toEqual({ tagged: false, contents: FULL });
+        expect(await box(server, again, 1)).toEqual({ tagged: false, contents: FULL });
     });
 }
 
 test('another box with a malformed session tag in the death drops cannot make the contents come back twice', async ({ player, server, createPlayer }) => {
     const m = marker();
     await server.execute('gamerule keep_inventory false');
-    await giveBox(server, player, m, 3);
+    // Before the real box, so it comes first in the drops.
+    await ready(server, player);
     await server.execute(`give ${player.username} shulker_box[custom_data={PublicBukkitValues:{"pocketshulker:session":"x"}}]`);
+    await giveBox(server, player, m, 3);
+    player.bot.setQuickBarSlot(1);
     await sleep(250);
     await openBox(player);
 

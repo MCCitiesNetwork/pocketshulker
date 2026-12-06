@@ -1,6 +1,6 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
 
-import { FULL, box, clientOf, conserved, count, escrow, giveBox, marker, openBox, rejoin } from './support/boxes.js';
+import { FULL, box, clientOf, conserved, count, escrow, expectNoWarnings, giveBox, marker, openBox, rejoin, warnings } from './support/boxes.js';
 
 /*
  * Every way a session ends. Each test: a box with 3 marked stacks in slot 0; open it; move one
@@ -23,6 +23,7 @@ async function openAndTakeOne(server: ServerWrapper, player: PlayerWrapper, m: s
 async function expectRestored(server: ServerWrapper, player: PlayerWrapper, slot = 0): Promise<void> {
     expect(await box(server, player, slot)).toEqual({ tagged: false, contents: LEFT_IN_BOX });
     expect(await escrow(server, player)).toBe(false);
+    await expectNoWarnings(server);
 }
 
 test('closing the window restores the box', async ({ player, server }) => {
@@ -194,4 +195,44 @@ test('disabling the plugin with a box open restores it', async ({ player, server
     }
 
     await openBox(player);
+});
+
+for (const mode of ['spectator', 'creative']) {
+    test(`switching to ${mode} with the box open loses and duplicates nothing`, async ({ player, server }) => {
+        const m = marker();
+        await openAndTakeOne(server, player, m);
+
+        try {
+            await server.execute(`gamemode ${mode} ${player.username}`);
+            await sleep(500);
+            if (player.bot.currentWindow) {
+                player.bot.closeWindow(player.bot.currentWindow);
+                await sleep(500);
+            }
+        } finally {
+            await server.execute(`gamemode survival ${player.username}`);
+        }
+        await sleep(250);
+
+        expect(await count(server, m)).toBe(192);
+        await expectRestored(server, player);
+    });
+}
+
+test('a box left open by a crash is put back when the plugin is enabled with the player online', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 0);
+    expect(await server.execute(`pst plantescrow ${player.username} ${m} 2`)).toContain('ok');
+
+    try {
+        await server.execute('pst disable');
+    } finally {
+        await server.execute('pst enable');
+    }
+    await sleep(500);
+
+    expect(await box(server, player, 0)).toEqual({ tagged: false, contents: ['0:DIAMOND:64', '1:DIAMOND:64'] });
+    expect(await escrow(server, player)).toBe(false);
+    expect(await count(server, m)).toBe(128);
+    expect(await warnings(server)).toContain('had a box open when the server last stopped');
 });

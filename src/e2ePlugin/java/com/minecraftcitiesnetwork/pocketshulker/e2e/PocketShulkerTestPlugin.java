@@ -21,6 +21,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
@@ -31,6 +34,7 @@ import org.bukkit.World;
 import org.bukkit.block.BlockState;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.ItemFrame;
@@ -55,6 +59,7 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.Vector;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -75,8 +80,34 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
     /** Players whose client has said it finished loading; until then the server ignores item use. */
     private final Set<UUID> loaded = new HashSet<>();
 
+    /** Every warning PocketShulker has logged since {@code pst warnings} last read them. */
+    private final List<String> warnings = Collections.synchronizedList(new ArrayList<>());
+
     @Override
     public void onEnable() {
+        // Once every plugin is enabled. PocketShulker keeps its logger across a disable and enable.
+        getServer().getScheduler().runTask(this, () -> {
+            Plugin target = getServer().getPluginManager().getPlugin("PocketShulker");
+            if (target == null) {
+                return;
+            }
+            target.getLogger().addHandler(new Handler() {
+                @Override
+                public void publish(LogRecord record) {
+                    if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
+                        PocketShulkerTestPlugin.this.warnings.add(record.getLevel() + " " + record.getMessage());
+                    }
+                }
+
+                @Override
+                public void flush() {
+                }
+
+                @Override
+                public void close() {
+                }
+            });
+        });
         getServer().getPluginManager().registerEvents(new Listener() {
             @EventHandler
             public void onLoaded(@NotNull PlayerClientLoadedWorldEvent event) {
@@ -152,8 +183,16 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             case "give" -> give(player(args[1]), Material.matchMaterial(args[2]), Integer.parseInt(args[3]), args[4]);
             case "givebox" -> giveBox(player(args[1]), args[2], Integer.parseInt(args[3]), args.length > 4 ? args[4] : null);
             case "count" -> "count=" + count(args[1]);
+            case "warnings" -> {
+                // Read and forget: each test sees only what was logged since it last asked.
+                synchronized (this.warnings) {
+                    String logged = "warnings=" + this.warnings.size() + (this.warnings.isEmpty() ? "" : " " + String.join(" | ", this.warnings));
+                    this.warnings.clear();
+                    yield logged;
+                }
+            }
             case "box" -> box(player(args[1]), Integer.parseInt(args[2]));
-            case "escrow" -> "escrow=" + player(args[1]).getPersistentDataContainer().has(ESCROW_SESSION);
+            case "escrow" -> "escrow=" + hasEscrow(player(args[1]));
             case "ready" -> "loaded=" + this.loaded.contains(player(args[1]).getUniqueId());
             case "groundboxes" -> groundBoxes();
             case "givebooks" -> giveBooks(player(args[1]), args[2]);
@@ -204,6 +243,12 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             }
             case "enable" -> {
                 getServer().getPluginManager().enablePlugin(pocketShulker());
+                yield "ok";
+            }
+            case "pearl" -> {
+                // An ender pearl of the player's own, thrown straight up: it lands back beside them
+                // and teleports them, as a pearl thrown before opening the box would.
+                player(args[1]).launchProjectile(EnderPearl.class, new Vector(0, 1, 0));
                 yield "ok";
             }
             case "halt" -> {
@@ -399,6 +444,20 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
     private static void tag(@NotNull Player player, int slot, @NotNull ItemStack box, @NotNull String session) {
         box.editPersistentDataContainer(pdc -> pdc.set(SESSION, PersistentDataType.STRING, session));
         player.getInventory().setItem(slot, box);
+    }
+
+    /** Any of the escrow's keys, not only the session's: a cleared escrow leaves none behind. */
+    private static boolean hasEscrow(@NotNull Player player) {
+        PersistentDataContainer data = player.getPersistentDataContainer();
+        if (data.has(ESCROW_SESSION)) {
+            return true;
+        }
+        for (int slot = 0; slot < 27; slot++) {
+            if (data.has(escrowSlot(slot))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static @NotNull NamespacedKey escrowSlot(int slot) {

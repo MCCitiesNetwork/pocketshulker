@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { box, clientOf, count, escrow, give, giveBox, marker, openBox, ready } from './support/boxes.js';
+import { box, clientOf, count, escrow, expectNoWarnings, give, giveBox, marker, openBox, ready } from './support/boxes.js';
 
 /*
  * Races: packets landing around a death, a disconnect, a second login or a kick, and a window
@@ -35,6 +35,7 @@ async function settled(server: ServerWrapper, player: PlayerWrapper, m: string, 
     expect(await count(server, m)).toBe(expected);
     expect((await box(server, player, 0))?.tagged).toBe(false);
     expect(await escrow(server, player)).toBe(false);
+    await expectNoWarnings(server);
 }
 
 async function clicksRacingDeath(server: ServerWrapper, player: PlayerWrapper, keepInventory: boolean): Promise<void> {

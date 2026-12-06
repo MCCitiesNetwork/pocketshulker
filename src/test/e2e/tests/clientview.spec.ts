@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { FULL, PLATFORM_Y, box, clientOf, clientSlot, count, escrow, expectClientMatchesServer, giveBox, marker, openBox, ready, rejoin, removeTestEntities, serverSlot } from './support/boxes.js';
+import { FULL, PLATFORM_Y, box, clientOf, clientSlot, count, escrow, expectClientMatchesServer, expectNoWarnings, warnings, giveBox, marker, openBox, ready, rejoin, removeTestEntities, serverSlot } from './support/boxes.js';
 
 /*
  * What the player sees. The other specs check the server: where every item is, and that none
@@ -68,6 +68,7 @@ async function expectHomeAndSeen(server: ServerWrapper, player: PlayerWrapper, m
     expect(state?.contents).toEqual(FULL);
     expect(await escrow(server, player)).toBe(false);
     expect(await count(server, m)).toBe(before);
+    await expectNoWarnings(server);
 }
 
 // The box refilled on every way a session ends that is not a death: the client must see it.
