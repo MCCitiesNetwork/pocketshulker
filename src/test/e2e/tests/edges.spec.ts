@@ -1,9 +1,10 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { FULL, PLATFORM_Y, box, serverSlot, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
+import { FULL, PLATFORM_Y, box, serverSlot, clientOf, count, escrow, expectNoWarnings, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
 
 /*
  * Edges: fallbacks, other plugins, other players, mounts, portals, and the research-derived
- * cases (IDs refer to the spec's research table). Conservation holds in every test.
+ * cases (IDs refer to the implementation plan, docs/superpowers/plans/2026-12-02-pocketshulker.md).
+ * Conservation holds in every test.
  */
 
 function closeAny(player: PlayerWrapper): void {
@@ -333,7 +334,14 @@ for (const keepInventory of [true, false]) {
         }
         await sleep(500);
 
-        expect(await count(server, m)).toBeLessThanOrEqual(192);
+        // Under keepInventory the inventory was restored and the death undone: all of it is
+        // there. Without it the contents went into drops the cancelled death discards, which
+        // the spec's known limitations accept as a loss, never a duplicate.
+        if (keepInventory) {
+            expect(await count(server, m)).toBe(192);
+        } else {
+            expect(await count(server, m)).toBeLessThanOrEqual(192);
+        }
         expect(await escrow(server, player)).toBe(false);
         await server.execute('kill @e[type=item]');
     });
@@ -472,4 +480,40 @@ test('a stackable box that merges with a copy of itself while open does not doub
     await sleep(500);
 
     expect(await count(server, m)).toBe(before);
+});
+
+test('an ender pearl thrown before opening lands while the box is open: nothing lost or made', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    await openBox(player);
+    await click(player, 0, 0, 0);
+    await click(player, 27, 0, 0);
+
+    expect(await server.execute(`pst pearl ${player.username}`)).toContain('ok');
+    await sleep(3000);
+    closeAny(player);
+    await sleep(500);
+
+    expect(await count(server, m)).toBe(192);
+    expect(await box(server, player, 0)).toEqual({ tagged: false, contents: ['1:DIAMOND:64', '2:DIAMOND:64'] });
+    expect(await escrow(server, player)).toBe(false);
+    await expectNoWarnings(server);
+});
+
+test('another plugin reopening the player\'s own open box window ends the session, and the client is not left showing it', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    await openBox(player);
+
+    // The server closes the window on screen before the open event, without telling the client;
+    // then the reopen of the now retired window is refused. The client must not go on showing
+    // the contents in a window while they are back in the box.
+    await server.execute(`pst openview ${player.username} ${player.username}`);
+    await sleep(500);
+
+    expect(player.bot.currentWindow?.type).not.toBe('minecraft:shulker_box');
+    expect(await count(server, m)).toBe(192);
+    expect(await box(server, player, 0)).toEqual({ tagged: false, contents: FULL });
+    expect(await escrow(server, player)).toBe(false);
+    await expectNoWarnings(server);
 });

@@ -1,6 +1,7 @@
 package com.minecraftcitiesnetwork.pocketshulker;
 
 import io.papermc.paper.event.player.PlayerPickItemEvent;
+import java.util.function.Consumer;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
@@ -37,11 +38,14 @@ public final class PocketShulkerListener implements Listener {
     private final Sessions sessions;
     private final BoxItems items;
     private final BoxSessions boxSessions;
+    private final Consumer<HumanEntity> closeStaleWindowNextTick;
 
-    public PocketShulkerListener(@NotNull Sessions sessions, @NotNull BoxItems items, @NotNull BoxSessions boxSessions) {
+    public PocketShulkerListener(@NotNull Sessions sessions, @NotNull BoxItems items, @NotNull BoxSessions boxSessions,
+                                 @NotNull Consumer<HumanEntity> closeStaleWindowNextTick) {
         this.sessions = sessions;
         this.items = items;
         this.boxSessions = boxSessions;
+        this.closeStaleWindowNextTick = closeStaleWindowNextTick;
     }
 
     private @Nullable Session sessionOf(@NotNull HumanEntity player) {
@@ -75,12 +79,19 @@ public final class PocketShulkerListener implements Listener {
     /**
      * A box window can be opened only by its own session, as it starts: never by another player,
      * and never again once that session has ended.
+     *
+     * <p>Before this event the server has already closed the window that was on screen, without
+     * telling the client. Refused, the client would go on showing that window: when a plugin
+     * reopened the player's own box window, that closed the session and refilled the box, and the
+     * client still showed the contents in the window too. So the client is told to close it.
      */
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onOpen(@NotNull InventoryOpenEvent event) {
         Inventory inventory = event.getInventory();
-        if (BoxView.isBoxView(inventory) && !isLiveViewOf(sessionOf(event.getPlayer()), inventory)) {
+        HumanEntity player = event.getPlayer();
+        if (BoxView.isBoxView(inventory) && !isLiveViewOf(sessionOf(player), inventory)) {
             event.setCancelled(true);
+            this.closeStaleWindowNextTick.accept(player);
         }
     }
 
@@ -189,7 +200,8 @@ public final class PocketShulkerListener implements Listener {
     public void onInteract(@NotNull PlayerInteractEvent event) {
         Player player = event.getPlayer();
         if (hasSession(player)) {
-            // Only a modified client clicks with a window open; nothing gets used meanwhile. A
+            // A click arrives with a box open only between the right-click and the window
+            // reaching the client, or from a modified client; nothing gets used meanwhile. A
             // pressure plate or tripwire the player is carried onto still works: it cannot move
             // the box.
             if (event.getAction() != Action.PHYSICAL) {
