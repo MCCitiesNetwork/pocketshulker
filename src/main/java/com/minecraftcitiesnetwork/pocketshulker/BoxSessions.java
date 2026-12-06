@@ -314,14 +314,16 @@ public final class BoxSessions {
     }
 
     /**
-     * Untags the box, and fills it unless the contents already went elsewhere. True if it took
+     * Untags the box, and fills it unless the contents already went elsewhere or it is a stack. True if it took
      * them, in which case the escrow is cleared at once: the box is a live view of the slot or
      * drop it sits in, so it already holds the contents, and the escrow is now a second copy.
      */
     private boolean release(@NotNull Player player, @NotNull ItemStack box,
                             @Nullable ItemStack @NotNull [] contents, boolean alreadyPlaced) {
         this.items.clearSessionTag(box);
-        if (alreadyPlaced || !this.items.isEmpty(box)) {
+        // A stack would hold the contents once per box: a box made stackable by a plugin can merge
+        // with an exact copy of itself while open. Such a stack gets them loose instead.
+        if (alreadyPlaced || box.getAmount() != 1 || !this.items.isEmpty(box)) {
             return false;
         }
         this.items.setContents(box, contents);

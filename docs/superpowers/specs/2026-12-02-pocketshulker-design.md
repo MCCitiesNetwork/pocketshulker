@@ -166,11 +166,15 @@ items counted of 192) before the fix.
 **Restore**, given the session id, the contents and where to look:
 
 1. Find every item, in the places looked at, that carries this session's tag.
-2. Into the first of them whose `CONTAINER` is empty, write the contents. Leave the component
-   unset when every slot is empty, so a box that was new stays without one.
-3. Remove the tag from all of them. Two tagged items can exist only through creative-mode
-   cloning, and the clone stays empty.
-4. If none was found, add the contents to the player's inventory with `addItem`. Drop what does
+2. Into the first of them that is a single box (amount 1) with an empty `CONTAINER`, write the
+   contents. Leave the component unset when every slot is empty, so a box that was new stays
+   without one. Never into a stack: a plugin can make shulker boxes stackable, and an exact copy
+   of the open box (a command, a creative copy, another plugin's `addItem`) then merges with it,
+   so a stack of two would hold the contents twice. A live test doubled 192 items to 384 before
+   this rule.
+3. Remove the tag from all of them. Copies carrying the tag come from commands, creative
+   copying and other plugins; each stays empty.
+4. If none took them, add the contents to the player's inventory with `addItem`. Drop what does
    not fit at the player's location. On death, add it to the drops list instead.
 5. Clear the player's escrow as soon as the contents are in a box (step 2), or once they have
    all been added (step 4). From that moment the escrow is a second copy of them, so a failure
