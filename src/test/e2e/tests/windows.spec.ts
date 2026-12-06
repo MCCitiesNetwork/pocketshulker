@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { FULL, box, count, escrow, give, giveBox, marker, openBox, ready } from './support/boxes.js';
+import { FULL, box, count, escrow, expectNoWarnings, give, giveBox, marker, openBox, ready } from './support/boxes.js';
 
 /*
  * The plugin-made window, from the second research pass: bugs GUI and menu frameworks have fixed
@@ -102,6 +102,9 @@ test('another box with a malformed session tag in the death drops cannot make th
 
     expect(await count(server, m)).toBe(192);
     expect(await escrow(server, again)).toBe(false);
+    // A throw here leaves the escrow for the join to hand back: the count holds, and only the
+    // recovery's warning shows the restore did not finish.
+    await expectNoWarnings(server);
     await server.execute('kill @e[type=item]');
 });
 
