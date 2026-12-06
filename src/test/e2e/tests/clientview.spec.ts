@@ -1,5 +1,5 @@
-import { test, expect, sleep, type PlayerWrapper } from '@plugwright/runner';
-import { clientOf, clientSlot, count, expectClientMatchesServer, giveBox, marker, openBox, ready, rejoin, removeTestEntities, serverSlot } from './support/boxes.js';
+import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
+import { FULL, PLATFORM_Y, box, clientOf, clientSlot, count, escrow, expectClientMatchesServer, giveBox, marker, openBox, ready, rejoin, removeTestEntities, serverSlot } from './support/boxes.js';
 
 /*
  * What the player sees. The other specs check the server: where every item is, and that none
@@ -24,6 +24,50 @@ function send(player: PlayerWrapper, name: string, params: object): void {
 function dropHeldStack(player: PlayerWrapper): void {
     send(player, 'block_dig', { status: 3, location: NOWHERE, face: 0, sequence: 0 });
     (player.bot.inventory as any).updateSlot(36 + player.bot.quickBarSlot, null);
+}
+
+/** Right-click on air. The client predicts nothing: the window is the server's answer. */
+function useHeld(player: PlayerWrapper): void {
+    send(player, 'use_item', { hand: 0, sequence: 0, rotation: { x: 0, y: 0 } });
+}
+
+/** The swap-hands key. The client waits for the server to move the items. */
+function swapHands(player: PlayerWrapper): void {
+    send(player, 'block_dig', { status: 6, location: NOWHERE, face: 0, sequence: 0 });
+}
+
+/** Scrolling to another hotbar slot: the client switches at once and tells the server. */
+function selectSlot(player: PlayerWrapper, slot: number): void {
+    send(player, 'held_item_slot', { slotId: slot });
+    (player.bot as any).quickBarSlot = slot;
+}
+
+/** Placing the held block on the platform beside the player: the client places it and empties the slot itself. */
+function placeHeld(player: PlayerWrapper): void {
+    send(player, 'block_place', {
+        hand: 0, location: { x: 1, y: PLATFORM_Y, z: 0 }, direction: 1,
+        cursorX: 0.5, cursorY: 1, cursorZ: 0.5, insideBlock: false, worldBorderHit: false, sequence: 1,
+    });
+    (player.bot.inventory as any).updateSlot(36 + player.bot.quickBarSlot, null);
+}
+
+/** The window the server opened, once it has arrived. */
+async function boxWindow(player: PlayerWrapper): Promise<any> {
+    for (let i = 0; i < 40 && player.bot.currentWindow?.type !== 'minecraft:shulker_box'; i++) {
+        await sleep(50);
+    }
+    expect(player.bot.currentWindow?.type).toBe('minecraft:shulker_box');
+    return player.bot.currentWindow;
+}
+
+/** After the box is closed: home, full, untagged, and the client sees the same. */
+async function expectHomeAndSeen(server: ServerWrapper, player: PlayerWrapper, m: string, before: number, ...slots: number[]): Promise<void> {
+    await expectClientMatchesServer(server, player, 0, ...slots);
+    const state = await box(server, player, 0);
+    expect(state?.tagged).toBe(false);
+    expect(state?.contents).toEqual(FULL);
+    expect(await escrow(server, player)).toBe(false);
+    expect(await count(server, m)).toBe(before);
 }
 
 // The box refilled on every way a session ends that is not a death: the client must see it.
@@ -142,4 +186,133 @@ test('a fallback restore followed by a drop in the same moment leaves the client
     await expectClientMatchesServer(server, player, 0, 1, 2);
     expect(await count(server, m)).toBe(before);
     await removeTestEntities(server);
+});
+
+// The latency gap: keys pressed after the right-click, before the window has reached the client.
+// The server opens the box first, so each key meets the locks; the client, which had predicted
+// the key, must be put right.
+
+for (const [name, press, also] of [
+    ['the drop key', dropHeldStack, []],
+    ['the swap-hands key', swapHands, [40]],
+] as const) {
+    test(`a right-click then ${name} before the window arrives leaves the box home, and the client right`, async ({ player, server }) => {
+        const m = marker();
+        await giveBox(server, player, m, 3);
+        await ready(server, player);
+        const before = await count(server, m);
+
+        useHeld(player);
+        press(player);
+        const window = await boxWindow(player);
+        await expectClientMatchesServer(server, player, 0, ...also);
+        player.bot.closeWindow(window);
+
+        await expectHomeAndSeen(server, player, m, before, ...also);
+        await removeTestEntities(server);
+    });
+}
+
+test('a right-click then a scroll before the window arrives keeps the box selected, on both sides', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    await ready(server, player);
+    const before = await count(server, m);
+
+    useHeld(player);
+    selectSlot(player, 4);
+    const window = await boxWindow(player);
+    await sleep(500);
+    expect(player.bot.quickBarSlot).toBe(0);
+    player.bot.closeWindow(window);
+
+    await expectHomeAndSeen(server, player, m, before);
+});
+
+// The same keys inside the window, sent by packet: only a modified client does this, but it must
+// still end with the client shown what the server has.
+
+for (const [name, press, also] of [
+    ['the drop key', dropHeldStack, []],
+    ['the swap-hands key', swapHands, [40]],
+] as const) {
+    test(`${name} sent while the box is open leaves the client right`, async ({ player, server }) => {
+        const m = marker();
+        await giveBox(server, player, m, 3);
+        const before = await count(server, m);
+        const window = await openBox(player);
+
+        press(player);
+        await expectClientMatchesServer(server, player, 0, ...also);
+        player.bot.closeWindow(window);
+
+        await expectHomeAndSeen(server, player, m, before, ...also);
+        await removeTestEntities(server);
+    });
+}
+
+test('a scroll sent while the box is open is put back on the client', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    const before = await count(server, m);
+    const window = await openBox(player);
+
+    selectSlot(player, 4);
+    await sleep(500);
+    expect(player.bot.quickBarSlot).toBe(0);
+    player.bot.closeWindow(window);
+
+    await expectHomeAndSeen(server, player, m, before);
+});
+
+// Closing, then a key in the same tick: the session has ended, so the key acts on the refilled
+// box, and the client must see where it went.
+
+test('closing the box and swapping hands in the same moment leaves the client right', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    const window = await openBox(player);
+    const before = await count(server, m);
+
+    player.bot.closeWindow(window);
+    swapHands(player);
+
+    await expectClientMatchesServer(server, player, 0, 40);
+    const state = await box(server, player, 40);
+    expect(state?.tagged).toBe(false);
+    expect(state?.contents).toEqual(FULL);
+    expect(await count(server, m)).toBe(before);
+});
+
+test('closing the box and scrolling away in the same moment leaves the client right', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    const window = await openBox(player);
+    const before = await count(server, m);
+
+    player.bot.closeWindow(window);
+    selectSlot(player, 4);
+
+    await expectHomeAndSeen(server, player, m, before);
+    expect(player.bot.quickBarSlot).toBe(4);
+});
+
+test('closing the box and placing it in the same moment places it full, and the client sees it gone', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    const window = await openBox(player);
+    const before = await count(server, m);
+
+    try {
+        player.bot.closeWindow(window);
+        placeHeld(player);
+
+        await expectClientMatchesServer(server, player, 0);
+        expect(clientSlot(player, 0)).toBeNull();
+        expect(await server.execute(`data get block 1 ${PLATFORM_Y + 1} 0 Items[2].count`)).toMatch(/: 64$/m);
+        expect(await count(server, m)).toBe(before);
+    } finally {
+        await server.execute(`setblock 1 ${PLATFORM_Y + 1} 0 minecraft:air`);
+        await removeTestEntities(server);
+    }
 });
