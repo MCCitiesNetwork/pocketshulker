@@ -107,3 +107,21 @@ test('closing the box and dropping it in the same moment leaves the client right
     expect(await count(server, m)).toBe(before);
     await removeTestEntities(server);
 });
+
+// Opening.
+
+test('when another plugin refuses the window, the client sees the box as it was', async ({ player, server }) => {
+    await giveBox(server, player, marker(), 3);
+    await server.execute('pst misbehave cancelopen true');
+    try {
+        player.bot.activateItem(false);
+        player.bot.deactivateItem();
+        await sleep(1000);
+
+        expect(player.bot.currentWindow?.type).not.toBe('minecraft:shulker_box');
+        await expectClientMatchesServer(server, player, 0);
+        expect(clientSlot(player, 0)?.tagged).toBe(false);
+    } finally {
+        await server.execute('pst misbehave cancelopen false');
+    }
+});
