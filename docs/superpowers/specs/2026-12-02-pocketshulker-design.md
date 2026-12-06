@@ -197,6 +197,13 @@ items counted of 192) before the fix.
    touched. A live test reproduced it. With the edit to the live view alone, the end-of-tick
    sync sends the client the filled box like any other change.
 
+   Step 4 cannot avoid such a write: `addItem`, `setItem` and `setContents` all go through
+   `CraftInventory.setItem(int)`, and there is no API that edits an empty slot in place. The
+   same ghost followed (the contents given back loose into the hand, Q in the same tick). So
+   after step 4 the whole inventory is resent on the next tick (`updateInventory`), by which
+   time a drop in that tick has been handled. The same applies when an open fails and the
+   original box is written back into the hand. A filled box needs no resend.
+
 Where to look:
 
 - **Inventory:** every slot of `PlayerInventory` by index, including armour and off hand, through
@@ -360,7 +367,7 @@ Spec files under `src/test/e2e/tests/`:
 - `clientview.spec.ts`: what the client is shown, not only what the server has. After every
   ending that refills the box, the client's copy of the slot must equal the server's; and a
   close followed by a key in the same tick must not leave the client showing an item that is
-  not there. The bot does not predict as a real client does, so each test applies the client's
+  not there, whether the box was refilled or the contents were given back loose. The bot does not predict as a real client does, so each test applies the client's
   prediction itself, and a control with no box session shows the emulation is sound. Added
   after a player saw a box on the ground and in their hand at once.
 - `races.spec.ts`: packets racing a death, a disconnect, a second login and Paper's spam kick; a

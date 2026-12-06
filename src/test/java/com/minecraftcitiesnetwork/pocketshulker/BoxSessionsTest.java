@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
@@ -39,6 +40,8 @@ class BoxSessionsTest {
     private final ItemStack[] contents = new ItemStack[BoxItems.SIZE];
     @SuppressWarnings("unchecked")
     private final Function<Component, Inventory> views = Mockito.mock(Function.class);
+    @SuppressWarnings("unchecked")
+    private final Consumer<Player> resyncs = Mockito.mock(Consumer.class);
     private BoxSessions boxSessions;
 
     @BeforeEach
@@ -52,7 +55,7 @@ class BoxSessionsTest {
         Mockito.when(this.view.getContents()).thenReturn(this.contents.clone());
         Mockito.when(this.views.apply(ArgumentMatchers.any())).thenReturn(this.view);
         this.boxSessions = new BoxSessions(this.sessions, this.items, this.escrow, this.views,
-                id -> this.player, () -> 100, Logger.getAnonymousLogger());
+                id -> this.player, this.resyncs, () -> 100, Logger.getAnonymousLogger());
     }
 
     /** The box in slot 0, tagged with the session, empty, as it is while open. */
@@ -151,6 +154,31 @@ class BoxSessionsTest {
         Mockito.verify(this.items, Mockito.never()).setContents(ArgumentMatchers.any(), ArgumentMatchers.any());
         Mockito.verify(this.inventory).addItem(this.diamonds);
         Mockito.verify(this.escrow).clear(this.player);
+        Mockito.verify(this.resyncs).accept(this.player);
+    }
+
+    /**
+     * Every way of putting an item into a player's inventory sends the client the slot at once,
+     * outside the server's record of it; a drop in the same tick then left the client showing the
+     * dropped item. Resending everything on the next tick corrects it.
+     */
+    @Test
+    void contentsGivenLooseAreResentToTheClientOnTheNextTick() {
+        this.sessions.start(new Session(this.sessionId, this.playerId, this.view));
+
+        this.boxSessions.endIfOpen(this.player);
+
+        Mockito.verify(this.inventory).addItem(this.diamonds);
+        Mockito.verify(this.resyncs).accept(this.player);
+    }
+
+    @Test
+    void aFilledBoxNeedsNoResend() {
+        openBoxInSlotZero();
+
+        this.boxSessions.endIfOpen(this.player);
+
+        Mockito.verify(this.resyncs, Mockito.never()).accept(ArgumentMatchers.any());
     }
 
     // Opening: all or nothing, from the escrow write to the window.
@@ -194,6 +222,7 @@ class BoxSessionsTest {
 
         Mockito.verify(this.inventory).setItem(EquipmentSlot.HAND, this.original);
         Mockito.verify(this.escrow).clear(this.player);
+        Mockito.verify(this.resyncs).accept(this.player);
         Assertions.assertNull(this.sessions.get(this.playerId));
     }
 

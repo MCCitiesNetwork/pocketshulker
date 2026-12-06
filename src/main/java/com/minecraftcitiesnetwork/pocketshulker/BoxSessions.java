@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.logging.Logger;
@@ -36,6 +37,8 @@ public final class BoxSessions {
     private final Escrow escrow;
     private final Function<Component, Inventory> views;
     private final Function<UUID, Player> players;
+    /** Sends the player's whole inventory again on the next tick: {@code updateInventory()}. */
+    private final Consumer<Player> resyncNextTick;
     private final Logger logger;
     /** Players whose open window may have changed since the last sync. */
     private final Set<UUID> changed = new HashSet<>();
@@ -48,12 +51,14 @@ public final class BoxSessions {
 
     public BoxSessions(@NotNull Sessions sessions, @NotNull BoxItems items, @NotNull Escrow escrow,
                        @NotNull Function<Component, Inventory> views, @NotNull Function<UUID, Player> players,
-                       @NotNull IntSupplier ticks, @NotNull Logger logger) {
+                       @NotNull Consumer<Player> resyncNextTick, @NotNull IntSupplier ticks,
+                       @NotNull Logger logger) {
         this.sessions = sessions;
         this.items = items;
         this.escrow = escrow;
         this.views = views;
         this.players = players;
+        this.resyncNextTick = resyncNextTick;
         this.ticks = ticks;
         this.logger = logger;
     }
@@ -114,6 +119,7 @@ public final class BoxSessions {
                     view.clear();
                 }
                 inventory.setItem(hand, original);
+                this.resyncNextTick.accept(player);
                 this.escrow.clear(player);
             }
             throw failure;
@@ -279,9 +285,18 @@ public final class BoxSessions {
         }
     }
 
-    /** Adds the contents to the inventory, dropping what does not fit, then clears the escrow. */
+    /**
+     * Adds the contents to the inventory, dropping what does not fit, then clears the escrow.
+     *
+     * <p>Every way of putting an item into a player's inventory ({@code addItem}, {@code setItem},
+     * {@code setContents}) sends the client the slot at once, outside the server's record of what
+     * the client was last sent. A drop handled in the same tick (closing, then Q, quickly) then
+     * left the client showing the dropped item. Resending the whole inventory on the next tick
+     * corrects it, by which time any such drop has been handled.
+     */
     private void giveLoose(@NotNull Player player, @Nullable ItemStack @NotNull [] contents) {
         give(player, contents);
+        this.resyncNextTick.accept(player);
         this.escrow.clear(player);
     }
 

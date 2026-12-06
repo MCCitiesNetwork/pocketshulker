@@ -125,3 +125,21 @@ test('when another plugin refuses the window, the client sees the box as it was'
         await server.execute('pst misbehave cancelopen false');
     }
 });
+
+test('a fallback restore followed by a drop in the same moment leaves the client right', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    const window = await openBox(player);
+    // The box leaves by a path no lock covers, so closing gives the contents back loose, into the
+    // first free slots: the hand first.
+    await server.execute(`clear ${player.username} minecraft:shulker_box`);
+    await sleep(250);
+    const before = await count(server, m);
+
+    player.bot.closeWindow(window);
+    dropHeldStack(player);
+
+    await expectClientMatchesServer(server, player, 0, 1, 2);
+    expect(await count(server, m)).toBe(before);
+    await removeTestEntities(server);
+});
