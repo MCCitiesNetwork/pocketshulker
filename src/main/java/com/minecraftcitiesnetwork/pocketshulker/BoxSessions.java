@@ -119,8 +119,8 @@ public final class BoxSessions {
                     view.clear();
                 }
                 inventory.setItem(hand, original);
-                this.resyncNextTick.accept(player);
                 this.escrow.clear(player);
+                this.resyncNextTick.accept(player);
             }
             throw failure;
         }
@@ -293,11 +293,15 @@ public final class BoxSessions {
      * the client was last sent. A drop handled in the same tick (closing, then Q, quickly) then
      * left the client showing the dropped item. Resending the whole inventory on the next tick
      * corrects it, by which time any such drop has been handled.
+     *
+     * <p>The escrow is cleared first: scheduling can fail (a plugin that is disabling cannot
+     * schedule), and an escrow left behind once the contents are given would be handed out again
+     * on the next join.
      */
     private void giveLoose(@NotNull Player player, @Nullable ItemStack @NotNull [] contents) {
         give(player, contents);
-        this.resyncNextTick.accept(player);
         this.escrow.clear(player);
+        this.resyncNextTick.accept(player);
     }
 
     /**

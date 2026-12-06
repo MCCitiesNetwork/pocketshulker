@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { FULL, PLATFORM_Y, box, serverSlot, clientOf, count, escrow, expectNoWarnings, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
+import { FULL, PLATFORM_Y, box, serverSlot, clientOf, count, escrow, expectNoWarnings, give, giveBox, itemJson, marker, openBox, ready, rejoin, removeTestEntities, warnings } from './support/boxes.js';
 
 /*
  * Edges: fallbacks, other plugins, other players, mounts, portals, and the research-derived
@@ -516,4 +516,29 @@ test('another plugin reopening the player\'s own open box window ends the sessio
     expect(await box(server, player, 0)).toEqual({ tagged: false, contents: FULL });
     expect(await escrow(server, player)).toBe(false);
     await expectNoWarnings(server);
+});
+
+test('a fallback restore while the plugin is disabled gives the contents back once', async ({ player, server, createPlayer }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    await openBox(player);
+    await server.execute(`clear ${player.username} minecraft:shulker_box`);
+    await sleep(250);
+
+    try {
+        await server.execute('pst disable');
+        await sleep(500);
+    } finally {
+        await server.execute('pst enable');
+    }
+    expect(await escrow(server, player)).toBe(false);
+    expect(await count(server, m)).toBe(192);
+    expect(await warnings(server)).toContain('No box tagged');
+
+    player.bot.quit();
+    const again = await rejoin(server, player, createPlayer);
+    expect(await count(server, m)).toBe(192);
+    await expectNoWarnings(server);
+    await removeTestEntities(server);
+    void again;
 });
