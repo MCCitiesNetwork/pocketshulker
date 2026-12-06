@@ -35,6 +35,7 @@ test('a destroyed box with a full inventory: the contents go to the inventory, t
     expect(await box(server, player, 0)).toEqual({ tagged: false, contents: [] });
     expect(await escrow(server, player)).toBe(false);
     await server.execute('kill @e[type=item]');
+    expect(await warnings(server)).toContain('No box tagged');
 });
 
 test('/clear while open: the cleared box was empty, and its contents come back', async ({ player, server }) => {
@@ -48,6 +49,7 @@ test('/clear while open: the cleared box was empty, and its contents come back',
 
     expect(await count(server, m)).toBe(192);
     expect(await escrow(server, player)).toBe(false);
+    expect(await warnings(server)).toContain('No box tagged');
 });
 
 test('bundles inside the box keep their contents, whatever is done with them', async ({ player, server }) => {
@@ -212,6 +214,7 @@ test('A11: a box handed to another player while open: each ends with what is the
     expect(await box(server, other, 0)).toEqual({ tagged: false, contents: [] });
     expect(await escrow(server, player)).toBe(false);
     expect(await escrow(server, other)).toBe(false);
+    expect(await warnings(server)).toContain('No box tagged');
 });
 
 test('C1: an end portal while the box is open loses and duplicates nothing', async ({ player, server }) => {
@@ -408,6 +411,7 @@ test('C7: another plugin taking the drops leaves the contents on the floor, not 
     expect(await count(server, m)).toBe(192);
     expect(await escrow(server, player)).toBe(false);
     await server.execute('kill @e[type=item]');
+    expect(await warnings(server)).toContain('No box tagged');
 });
 
 test('C8: a box of 27 full books, escrowed in player data, still saves and reloads', async ({ player, server, createPlayer }) => {
@@ -480,6 +484,7 @@ test('a stackable box that merges with a copy of itself while open does not doub
     await sleep(500);
 
     expect(await count(server, m)).toBe(before);
+    expect(await warnings(server)).toContain('No box tagged');
 });
 
 test('an ender pearl thrown before opening lands while the box is open: nothing lost or made', async ({ player, server }) => {
@@ -490,7 +495,14 @@ test('an ender pearl thrown before opening lands while the box is open: nothing 
     await click(player, 27, 0, 0);
 
     expect(await server.execute(`pst pearl ${player.username}`)).toContain('ok');
-    await sleep(3000);
+    let landed = false;
+    for (let i = 0; i < 40 && !landed; i++) {
+        await sleep(100);
+        landed = !(await server.execute('execute if entity @e[type=minecraft:ender_pearl]')).includes('passed');
+    }
+    // It landed, and the box was still open when it did.
+    expect(landed).toBe(true);
+    expect(player.bot.currentWindow?.type).toBe('minecraft:shulker_box');
     closeAny(player);
     await sleep(500);
 

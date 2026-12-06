@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { FULL, box, count, expectNoWarnings, give, giveBox, marker, openBox, type BoxState } from './support/boxes.js';
+import { FULL, box, clientOf, count, expectNoWarnings, give, giveBox, marker, openBox, type BoxState } from './support/boxes.js';
 
 /*
  * Every click mode, against the open box and against its contents. Window slots while a box is
@@ -37,6 +37,18 @@ async function setup(server: ServerWrapper, player: PlayerWrapper,
 /** A click the server may refuse; mineflayer rejects its promise when it does. */
 async function click(player: PlayerWrapper, slot: number, button: number, mode: number): Promise<void> {
     await player.bot.clickWindow(slot, button, mode).catch(() => undefined);
+    await sleep(100);
+}
+
+/**
+ * The off-hand key (mode 2, button 40) over a slot, sent as the packet itself: the bot's own
+ * click model rejects button 40 before sending anything, so through it these tests sent nothing.
+ */
+async function offHandKey(player: PlayerWrapper, slot: number): Promise<void> {
+    const window: any = player.bot.currentWindow;
+    clientOf(player).write('window_click', {
+        windowId: window.id, stateId: window.stateId ?? -1, slot, mouseButton: 40, mode: 2, changedSlots: [], cursorItem: undefined,
+    });
     await sleep(100);
 }
 
@@ -106,7 +118,7 @@ test('mode 2: number keys move other items between the hotbar and the box', asyn
 
 test('mode 2 with button 40: the off-hand swap cannot move the box', async ({ player, server }) => {
     const s = await setup(server, player);
-    await click(player, BOX, 40, 2);
+    await offHandKey(player, BOX);
     expect((await finish(server, player, s))?.contents).toEqual(FULL);
 });
 
@@ -119,8 +131,10 @@ test('mode 2 with button 40: a box open from the off hand cannot be swapped into
     const before = await count(server, m);
     await openBox(player, true);
 
-    await click(player, 5, 40, 2);
-    await click(player, 0, 40, 2);
+    // Into the box's own slots: vanilla refuses a shulker box there by itself, so this holds
+    // even without the lock. The next test aims at inventory slots, which only the lock covers.
+    await offHandKey(player, 5);
+    await offHandKey(player, 0);
     if (player.bot.currentWindow) {
         player.bot.closeWindow(player.bot.currentWindow);
     }
@@ -236,9 +250,9 @@ test('mode 2 with button 40: a box open from the off hand cannot be swapped onto
     await openBox(player, true);
 
     // An empty main-inventory slot, the empty hotbar slot, and the emeralds.
-    await click(player, 27, 40, 2);
-    await click(player, BOX, 40, 2);
-    await click(player, EMERALDS, 40, 2);
+    await offHandKey(player, 27);
+    await offHandKey(player, BOX);
+    await offHandKey(player, EMERALDS);
     if (player.bot.currentWindow) {
         player.bot.closeWindow(player.bot.currentWindow);
     }

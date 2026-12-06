@@ -154,6 +154,11 @@ async function runCase(title, name, before, end, expectedBox, expectedCount) {
         check(state.includes(`tagged=false contents=[${expectedBox.join(',')}]`), `the box is whole and untagged: ${state}`);
         check((await handle.rcon.execute(`pst escrow ${name}`)).includes('escrow=false'), 'no escrow is left behind');
         check(!handle.log().includes('Failed to save player data'), 'player data saved without error');
+        // A crash leaves the box open, so the join recovers it and says so. A real stop restores
+        // it on the way down, so the join must find nothing to recover.
+        const recovered = handle.log().includes('had a box open when the server last stopped');
+        check(recovered === (end === crash), end === crash ? 'the join logged the recovery' : 'the join had nothing to recover');
+        check(!handle.log().includes('No box tagged'), 'no contents were given back loose');
         again.end();
     } finally {
         await stop(handle);

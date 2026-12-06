@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { FULL, box, count, escrow, expectNoWarnings, give, giveBox, marker, openBox, ready } from './support/boxes.js';
+import { FULL, box, count, escrow, expectNoWarnings, warnings, give, giveBox, marker, openBox, ready } from './support/boxes.js';
 
 /*
  * The plugin-made window, from the second research pass: bugs GUI and menu frameworks have fixed
@@ -167,4 +167,5 @@ test('an admin taking the open box out of the player\'s inventory gets an empty 
     closeAny(admin);
     await sleep(500);
     expect(await box(server, admin, 0)).toEqual({ tagged: false, contents: [] });
+    expect(await warnings(server)).toContain('No box tagged');
 });

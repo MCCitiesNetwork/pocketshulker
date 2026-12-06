@@ -248,7 +248,7 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             case "pearl" -> {
                 // An ender pearl of the player's own, thrown straight up: it lands back beside them
                 // and teleports them, as a pearl thrown before opening the box would.
-                player(args[1]).launchProjectile(EnderPearl.class, new Vector(0, 1, 0));
+                player(args[1]).launchProjectile(EnderPearl.class, new Vector(0, 0.4, 0));
                 yield "ok";
             }
             case "halt" -> {
