@@ -7,6 +7,7 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 /** Opens shulker boxes from the hand. See docs/superpowers/specs for the design. */
@@ -33,7 +34,7 @@ public final class PocketShulkerPlugin extends JavaPlugin {
                     return view;
                 },
                 Bukkit::getPlayer,
-                player -> getServer().getScheduler().runTask(this, () -> {
+                player -> nextTick(() -> {
                     if (player.isOnline()) {
                         player.updateInventory();
                     }
@@ -42,7 +43,7 @@ public final class PocketShulkerPlugin extends JavaPlugin {
         this.boxSessions = boxes;
 
         getServer().getPluginManager().registerEvents(new PocketShulkerListener(sessions, items, boxes,
-                player -> getServer().getScheduler().runTask(this, () -> {
+                player -> nextTick(() -> {
                     // Only if nothing else has been opened since: the window is the player's own.
                     if (player instanceof Player online && online.isOnline()
                             && player.getOpenInventory().getType() == InventoryType.CRAFTING) {
@@ -59,6 +60,17 @@ public final class PocketShulkerPlugin extends JavaPlugin {
     public void onDisable() {
         if (this.boxSessions != null) {
             this.boxSessions.endAll();
+        }
+    }
+
+    /**
+     * Runs a client correction on the next tick. Not while disabling: the scheduler refuses a
+     * disabled plugin's tasks, and the restores {@link #onDisable} makes must not fail over a
+     * display fix.
+     */
+    private void nextTick(@NotNull Runnable task) {
+        if (isEnabled()) {
+            getServer().getScheduler().runTask(this, task);
         }
     }
 }

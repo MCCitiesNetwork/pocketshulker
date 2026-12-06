@@ -172,6 +172,28 @@ class BoxSessionsTest {
         Mockito.verify(this.resyncs).accept(this.player);
     }
 
+    /** The resend is scheduled, and a disabled plugin cannot schedule: that must not keep the escrow. */
+    @Test
+    void theEscrowIsClearedBeforeTheResendIsScheduled() {
+        this.sessions.start(new Session(this.sessionId, this.playerId, this.view));
+        Mockito.doThrow(new IllegalStateException("plugin disabled")).when(this.resyncs).accept(this.player);
+
+        Assertions.assertThrows(IllegalStateException.class, () -> this.boxSessions.endIfOpen(this.player));
+
+        Mockito.verify(this.escrow).clear(this.player);
+    }
+
+    @Test
+    void aFailedOpenClearsTheEscrowBeforeTheResendIsScheduled() {
+        boxInHand();
+        Mockito.when(this.views.apply(ArgumentMatchers.any())).thenThrow(new IllegalStateException("createInventory"));
+        Mockito.doThrow(new IllegalStateException("plugin disabled")).when(this.resyncs).accept(this.player);
+
+        Assertions.assertThrows(IllegalStateException.class, () -> this.boxSessions.open(this.player, EquipmentSlot.HAND));
+
+        Mockito.verify(this.escrow).clear(this.player);
+    }
+
     @Test
     void aFilledBoxNeedsNoResend() {
         openBoxInSlotZero();
