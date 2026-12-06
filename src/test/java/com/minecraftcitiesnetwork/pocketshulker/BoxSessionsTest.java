@@ -147,6 +147,18 @@ class BoxSessionsTest {
         Mockito.when(this.box.clone()).thenReturn(this.original);
     }
 
+    /** As with restoring: the box in the hand is a live view, and a write-back reaches the client untracked. */
+    @Test
+    void openingEditsTheBoxInPlaceAndWritesNothingBack() {
+        boxInHand();
+        Mockito.when(this.player.openInventory(this.view)).thenReturn(null);
+
+        this.boxSessions.open(this.player, EquipmentSlot.HAND);
+
+        Mockito.verify(this.items).setSessionTag(ArgumentMatchers.eq(this.box), ArgumentMatchers.any());
+        Mockito.verify(this.inventory, Mockito.never()).setItem(EquipmentSlot.HAND, this.box);
+    }
+
     @Test
     void openingIsRefusedWhileAnEscrowIsLeftWithoutReadingIt() {
         boxInHand();

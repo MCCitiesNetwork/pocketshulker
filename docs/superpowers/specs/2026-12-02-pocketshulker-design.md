@@ -66,8 +66,11 @@ Opening, in this order:
 
 1. Read the contents from the item's `CONTAINER` component, keeping each item's slot index.
 2. Make a session id (`UUID.randomUUID()`).
-3. On the item: remove the `CONTAINER` component, add the item tag `pocketshulker:session` with
-   the session id, and put the item back in the same hand.
+3. On the item: remove the `CONTAINER` component and add the item tag `pocketshulker:session`
+   with the session id. The item in the hand is a live view of it, so these edits are the whole
+   change; it is not written back. A write-back sends the client the slot outside the server's
+   record of it: when another plugin then refused the window and the box was put back, the
+   client went on showing the emptied, tagged box (`clientview.spec.ts`).
 4. Write the escrow (session id and contents) to the player's PDC.
 5. Create the view: `Bukkit.createInventory(holder, InventoryType.SHULKER_BOX, title)`, where
    `holder` is a new `BoxView`, a private holder that marks the inventory as a box window. The title is

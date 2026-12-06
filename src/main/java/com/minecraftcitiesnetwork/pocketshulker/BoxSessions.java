@@ -88,9 +88,12 @@ public final class BoxSessions {
         InventoryView opened;
         try {
             this.escrow.write(player, id, contents);
+            // The box is a live view of the hand (asBukkitMirror on 26.3), so these edits are
+            // the whole write. Not written back: setItem would send the client the slot outside
+            // the server's record of it, and if the window were then refused, the client would
+            // be left showing the emptied box after the server had put the full one back.
             this.items.setContents(box, new ItemStack[BoxItems.SIZE]);
             this.items.setSessionTag(box, id);
-            inventory.setItem(hand, box);
 
             view = this.views.apply(this.items.title(box));
             view.setContents(contents);
