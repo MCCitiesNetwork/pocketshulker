@@ -54,6 +54,66 @@ export async function itemJson(server: ServerWrapper, player: PlayerWrapper, slo
     return reply.slice('item='.length);
 }
 
+/** An item as one side sees it: its type, its stack size, whether it carries a session tag, and what it holds. */
+export interface SlotView {
+    type: string;
+    count: number;
+    tagged: boolean;
+    contents: string[];
+}
+
+/** The item in a Bukkit inventory slot as the server has it, or null for an empty slot. */
+export async function serverSlot(server: ServerWrapper, player: PlayerWrapper, slot: number): Promise<SlotView | null> {
+    const reply = await server.execute(`pst box ${player.username} ${slot}`);
+    const found = /type=(\S+) count=(\d+) tagged=(true|false) contents=\[(.*)\]/.exec(reply);
+    if (!found) {
+        return null;
+    }
+    return { type: found[1], count: Number(found[2]), tagged: found[3] === 'true', contents: found[4] === '' ? [] : found[4].split(',') };
+}
+
+/** The bot's own window slot for a Bukkit player-inventory slot: hotbar 36-44, main 9-35, armour 8-5, off hand 45. */
+export function windowSlotOf(bukkitSlot: number): number {
+    if (bukkitSlot < 9) {
+        return 36 + bukkitSlot;
+    }
+    if (bukkitSlot < 36) {
+        return bukkitSlot;
+    }
+    return bukkitSlot === 40 ? 45 : 44 - bukkitSlot;
+}
+
+/**
+ * The item in a Bukkit inventory slot as the client was last told it is: what a player would
+ * see. Read from the bot's own copy of its inventory, which only packets from the server change.
+ */
+export function clientSlot(player: PlayerWrapper, bukkitSlot: number): SlotView | null {
+    const item: any = player.bot.inventory.slots[windowSlotOf(bukkitSlot)];
+    if (!item) {
+        return null;
+    }
+    const data = item.componentMap?.get('custom_data')?.data?.value?.PublicBukkitValues?.value ?? {};
+    const contents: string[] = [];
+    const inside: any[] = item.componentMap?.get('container')?.data?.contents ?? [];
+    inside.forEach((entry, i) => {
+        if (entry && entry.itemCount > 0) {
+            contents.push(`${i}:${player.bot.registry.items[entry.itemId].name.toUpperCase()}:${entry.itemCount}`);
+        }
+    });
+    return { type: item.name.toUpperCase(), count: item.count, tagged: 'pocketshulker:session' in data, contents };
+}
+
+/**
+ * Waits for the client's view of each slot to settle, then checks it is what the server has. A
+ * client showing anything else is showing an item that is not there, or hiding one that is.
+ */
+export async function expectClientMatchesServer(server: ServerWrapper, player: PlayerWrapper, ...slots: number[]): Promise<void> {
+    await sleep(500);
+    for (const slot of slots) {
+        expect({ slot, view: clientSlot(player, slot) }).toEqual({ slot, view: await serverSlot(server, player, slot) });
+    }
+}
+
 /** Whether the player has escrowed contents in their data. */
 export async function escrow(server: ServerWrapper, player: PlayerWrapper): Promise<boolean> {
     return (await server.execute(`pst escrow ${player.username}`)).includes('escrow=true');
@@ -169,4 +229,26 @@ export async function conserved(server: ServerWrapper, m: string, action: () => 
 export async function removeTestEntities(server: ServerWrapper): Promise<void> {
     await server.execute('kill @e[tag=pst]');
     await server.execute('kill @e[type=item]');
+}
+
+/** How a spec asks plugwright for another player, or the same one again. */
+export type CreatePlayer = (options?: { username?: string }) => Promise<PlayerWrapper>;
+
+/** Waits until the server no longer has the player online. */
+export async function gone(server: ServerWrapper, player: PlayerWrapper): Promise<void> {
+    const deadline = Date.now() + 10000;
+    while ((await server.execute('list')).includes(player.username)) {
+        if (Date.now() > deadline) {
+            throw new Error(`${player.username} is still online`);
+        }
+        await sleep(200);
+    }
+}
+
+/** The same player, joining again. */
+export async function rejoin(server: ServerWrapper, player: PlayerWrapper, createPlayer: CreatePlayer): Promise<PlayerWrapper> {
+    await gone(server, player);
+    const again = await createPlayer({ username: player.username });
+    await ready(server, again);
+    return again;
 }
