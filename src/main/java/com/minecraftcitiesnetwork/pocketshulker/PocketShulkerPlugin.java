@@ -2,6 +2,7 @@ package com.minecraftcitiesnetwork.pocketshulker;
 
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
+import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -40,7 +41,14 @@ public final class PocketShulkerPlugin extends JavaPlugin {
                 Bukkit::getCurrentTick, getLogger());
         this.boxSessions = boxes;
 
-        getServer().getPluginManager().registerEvents(new PocketShulkerListener(sessions, items, boxes), this);
+        getServer().getPluginManager().registerEvents(new PocketShulkerListener(sessions, items, boxes,
+                player -> getServer().getScheduler().runTask(this, () -> {
+                    // Only if nothing else has been opened since: the window is the player's own.
+                    if (player instanceof Player online && online.isOnline()
+                            && player.getOpenInventory().getType() == InventoryType.CRAFTING) {
+                        player.closeInventory();
+                    }
+                })), this);
         // Every tick, so the escrow is never more than a tick behind the open window.
         getServer().getScheduler().runTaskTimer(this, boxes::syncAll, 1L, 1L);
         // Players already online when the plugin is enabled never fire a join for it.

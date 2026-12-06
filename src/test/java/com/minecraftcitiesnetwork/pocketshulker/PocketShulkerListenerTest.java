@@ -2,6 +2,8 @@ package com.minecraftcitiesnetwork.pocketshulker;
 
 import io.papermc.paper.event.player.PlayerPickItemEvent;
 import java.util.UUID;
+import java.util.function.Consumer;
+import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
@@ -40,7 +42,9 @@ class PocketShulkerListenerTest {
     private final Sessions sessions = new Sessions();
     private final BoxItems items = Mockito.mock(BoxItems.class);
     private final BoxSessions boxSessions = Mockito.mock(BoxSessions.class);
-    private final PocketShulkerListener listener = new PocketShulkerListener(this.sessions, this.items, this.boxSessions);
+    @SuppressWarnings("unchecked")
+    private final Consumer<HumanEntity> closes = Mockito.mock(Consumer.class);
+    private final PocketShulkerListener listener = new PocketShulkerListener(this.sessions, this.items, this.boxSessions, this.closes);
     private final Player player = Mockito.mock(Player.class);
     private final PlayerInventory inventory = Mockito.mock(PlayerInventory.class);
     private final UUID playerId = UUID.randomUUID();
@@ -241,6 +245,8 @@ class PocketShulkerListenerTest {
 
         Mockito.verify(own, Mockito.never()).setCancelled(true);
         Mockito.verify(retired).setCancelled(true);
+        // Once, for the refused one: the server has already closed what the client still shows.
+        Mockito.verify(this.closes).accept(this.player);
     }
 
     @Test

@@ -117,8 +117,10 @@ click and by shift-click.
   - "The box" in these three is the item tagged with the live session's id, not any tagged item.
     A tag can outlive its session (see No residue), and such a box has nothing to protect;
   - `PlayerSwapHandItemsEvent`, `PlayerItemHeldEvent`, `PlayerInteractEntityEvent` and
-    `PlayerInteractAtEntityEvent` are cancelled outright. They only arrive while a container is
-    open from a modified client or through raw packets. The interact-at event has a handler list
+    `PlayerInteractAtEntityEvent` are cancelled outright. With the window on screen, a vanilla
+    client does not send them; it does in the moment between the right-click and the window
+    reaching it, and a modified client can at any time. Live tests cover both, and that the
+    client is shown the box back where it was. The interact-at event has a handler list
     of its own, so a listener on `PlayerInteractEntityEvent` never sees it, and it is the one that
     moves items onto an armour stand. On 26.3 build 273 the server fires it after the plain
     interact event, already cancelled if that one was, so the first lock alone held; observed
@@ -127,8 +129,8 @@ click and by shift-click.
     interact-at lock, nothing moved. Cancelling it also stops the armour stand manipulate event,
     which comes after it;
   - `PlayerInteractEvent` is cancelled outright, except `Action.PHYSICAL`: a click on air or a
-    block only arrives with a window open from a modified client, and cancelling it also stops
-    the box being placed as a block. A physical interaction (a pressure plate, a tripwire,
+    block arrives with a box open only in that same moment or from a modified client, and
+    cancelling it also stops the box being placed as a block. A physical interaction (a pressure plate, a tripwire,
     trampling farmland) arrives whenever the player is moved onto one, by water, knockback or a
     piston, and it cannot move the box;
   - `PlayerPickItemEvent` is cancelled outright: pick block and pick entity move hotbar items
@@ -137,7 +139,12 @@ click and by shift-click.
   window is recognised by its holder even after its session has ended.
   - `InventoryOpenEvent` for a box window is cancelled unless it is that player's live session
     opening it, so another plugin cannot show a box window to a second player, and a retired
-    window cannot be reopened.
+    window cannot be reopened. Paper closes the window on screen before it fires the open event,
+    and does not tell the client. So a plugin opening the player's own live box window again
+    ends the session (the box is refilled) and is then refused, and the client went on showing
+    the contents in a window the server had closed: the contents looked doubled until the
+    player pressed Esc. After any refused box window, the client is told on the next tick to
+    close its window, if the player has opened nothing else since (`edges.spec.ts`).
   - `InventoryClickEvent` and `InventoryDragEvent` into a box window with no live session are
     cancelled, so nothing put into a retired window is lost with it.
 
@@ -159,7 +166,7 @@ items counted of 192) before the fix.
 | Trigger | Where the contents go |
 | --- | --- |
 | `InventoryCloseEvent` for the session's view (any reason: close, quit, kick, another inventory opened, death after the death event) | **Restore** into the player's inventory |
-| `PlayerDeathEvent` | **Restore** into the death drops, or into the kept items under `keepInventory` |
+| `PlayerDeathEvent` | **Restore** into the death drops. Under `keepInventory` the inventory survives as it is, so the restore looks there, as on close |
 | `PlayerQuitEvent` with the session still registered | **Restore**. A fallback: on 26.3 close fires before quit |
 | Plugin disable | `closeInventory()` for each session's player, which ends it through the close event; then a direct restore for anything left |
 
@@ -208,8 +215,8 @@ Where to look:
 
 - **Inventory:** every slot of `PlayerInventory` by index, including armour and off hand, through
   `getItem(i)`, editing the live item in place (see step 5), plus the cursor.
-- **Death:** `PlayerDeathEvent.getDrops()`, and `getItemsToKeep()` when `getKeepInventory()` is
-  true.
+- **Death:** `PlayerDeathEvent.getDrops()` and `getItemsToKeep()` (where another plugin may
+  have moved an item). When `getKeepInventory()` is true, the inventory itself, as on close.
 
 **Why death is handled in the death event.** On 26.3 build 273, `PlayerDeathEvent` fires first,
 with the view still open and the drops already copied out of the inventory. The close event fires
@@ -325,19 +332,26 @@ test server.
 shipped). Commands, answered over RCON in plain text:
 
 - `pst count <player> <marker>` counts items whose `custom_data` has `pst:"<marker>"`, wherever
-  they are: the player's inventory and cursor, their open top inventory, their ender chest, and
-  item entities in every world. Items inside shulker `CONTAINER` and `BUNDLE_CONTENTS` components
+  they are: every online player's inventory, cursor, open top inventory and ender chest; item
+  entities, item frames and entity equipment and inventories in every world; and block entities
+  with an inventory in loaded chunks. Items inside shulker `CONTAINER` and `BUNDLE_CONTENTS` components
   are counted recursively. This is the **conservation oracle**.
 - `pst box <player> <slot>` prints the contents of the box in that inventory slot, as
   `slot:material:count` entries, and whether it carries the session tag.
-- `pst escrow <player>` reports whether the player has an escrow.
+- `pst escrow <player>` reports whether the player has an escrow: the session key or any slot
+  key, so a clear that left a slot behind shows.
+- `pst warnings` prints, then forgets, everything PocketShulker logged at `WARNING` or above.
+  PocketShulker warns only when it falls back (contents given back loose, a box left open by a
+  crash, an unreadable escrow), so this is the **fallback oracle**: a test that only counts
+  items still learns whether the contents went back into the box the ordinary way.
 - `pst openchest <player>` opens a plugin chest inventory over whatever is open.
 - `pst halt` calls `Runtime.getRuntime().halt(1)`: a crash, with no save and no shutdown hooks.
 
 **Rule for every dupe spec:** mark the test items with a fresh marker, take `count` before, run
 the action, wait for the server, take `count` after, and the two must be equal. Each spec also
-checks where the contents ended up (`pst box`). Creative mode is excluded, because a creative
-client can create items legitimately.
+checks where the contents ended up (`pst box`), and that nothing was logged (`pst warnings`)
+unless the test sets out to reach a fallback, in which case it checks the warning. Creative
+mode is excluded, because a creative client can create items legitimately.
 
 Spec files under `src/test/e2e/tests/`:
 
@@ -346,7 +360,8 @@ Spec files under `src/test/e2e/tests/`:
   refused boxes (locked, unrolled loot, no permission); right-clicking a block places the box.
 - `clicks.spec.ts`: every click mode, 0 to 6, against the open box and against its contents:
   pickup, shift, number key into and out of the box's slot, off-hand swap (button 40), clone,
-  throw (Q and Ctrl+Q, inside and outside the window), drag, double-click collect; nesting a
+  throw (Q and Ctrl+Q, inside and outside the window), drag, double-click collect; a number key
+  or the off-hand key aimed at a player-inventory slot rather than the box's own; nesting a
   box in a box; and a box whose tag outlived its session moving freely while another is open.
 - `packets.spec.ts`: raw packets while a box is open: drop item, swap hands, held slot change,
   use item, use item on a block, interact with an entity (an item frame, an allay, and an armour
@@ -354,16 +369,18 @@ Spec files under `src/test/e2e/tests/`:
   a second open, window clicks with a stale window id and a stale state id, and a click after
   close. Cheat-client cases too: a burst of 100 clicks with no waiting, 20 open requests in a
   row, a click whose carried item and changed slots are forged, slot numbers out of range, and
-  a close for a window that was never opened. The server's inventory code is authoritative and
+  a close for a window that was never opened, and a dead player using the box before respawning. The server's inventory code is authoritative and
   the contents exist in one place only, so a desynced client can only confuse its own display.
   These tests check that this holds.
 - `endings.spec.ts`: close; quit; quit in the same tick as a click; kick; death with and without
-  `keepInventory`; another inventory forced open; teleport and world change; gamemode change; the
-  plugin disabled through server stop and start; and an unreadable escrow on join (a session id
+  `keepInventory`; another inventory forced open; teleport and world change; gamemode change,
+  including to spectator and creative; the plugin disabled through server stop and start; a
+  crash's escrow put back on join and on enable with the player online; and an unreadable escrow on join (a session id
   that is not one, an unreadable slot), which gives back what it can and leaves boxes openable.
 - `edges.spec.ts`: a full inventory on the fallback restore; the box removed by `/clear` and by
   `/item replace` while open; bundles inside the box; two players at once; 50 open, move, close
-  cycles in a row; a pressure plate under a player with a box open still triggering.
+  cycles in a row; a pressure plate under a player with a box open still triggering; an ender
+  pearl landing while the box is open; another plugin reopening the player's own box window.
 - `clientview.spec.ts`: what the client is shown, not only what the server has. After every
   ending that refills the box, the client's copy of the slot must equal the server's; and a
   close followed by a key in the same tick must not leave the client showing an item that is
@@ -394,7 +411,8 @@ On 2026-12-02 a sourced survey covered other portable-shulker and backpack plugi
 (BetterShulkerBoxes and its rewrite, KrazyShulkers, ShulkerPacks, AxShulkers, Minepacks,
 UltimateInventory, OpenShulk), hacked-client modules (Meteor, LiquidBounce), the Paper and
 Mojang bug trackers, and the 2b2t dupe history. Each technique that can reach this design has a
-test in the plan, Tasks 6 to 8. The ones that changed the design or the code:
+test in the implementation plan (`docs/superpowers/plans/2026-12-02-pocketshulker.md`, Tasks 6
+to 8), which is where the case ids used in the live test names (A2, B4, C7 and so on) come from. The ones that changed the design or the code:
 
 - **Items past slot 26** (the component allows up to 255): opening would have lost them. Such
   boxes are refused.
@@ -522,6 +540,27 @@ Thin, by necessity: `ItemStack` needs a running server, and MockBukkit is not us
 - **Inventory-sync plugins** (cross-server) must sync player PDC for crash recovery to follow the
   player. Within one server, nothing extra is needed.
 - **Residual tags** remain only as described under No residue. They are inert.
+- **Death drops a crash can bring back.** The contents go into the death drops, which become
+  item entities saved with the world, while the escrow is cleared in the player's data. The world
+  and player data are saved at different moments, so a crash between the two saves can leave the
+  drops on the ground in one and the escrow cleared, or not, in the other. This is vanilla's
+  hazard for any death and any container; the escrow does not make it worse.
+- **A graves plugin that takes the drops at `MONITOR` after PocketShulker** takes the box already
+  filled, which is what it should do. One that takes them at an earlier priority takes the empty
+  box, and the contents are dropped beside it (tested). Neither loses or duplicates anything.
+- **Commands and other plugins that move the held item** (a `/hat`, an inventory sorter, a kit
+  plugin replacing the inventory) are not locked: no event covers them. The box they move is
+  empty, so nothing is duplicated; the close finds the box by its tag wherever it went in the
+  inventory, or gives the contents back loose with a warning.
+- **The set of shulker boxes is read from `Tag.SHULKER_BOXES`.** A datapack reload that changes
+  that tag while a box is open changes which items open, not how an open session ends: the
+  session finds its box by the session tag alone.
+- **Bedrock players (Geyser)** are untested. Geyser translates containers its own way, and a
+  difference in what it sends on close or on a refused click could reach the fallback.
+- **The live tests' item count misses the 2x2 crafting grid.** `pst count` reads the inventory,
+  the cursor, the open window, the ender chest, entities and block entities. With a box window
+  open the crafting grid cannot be reached, so no test can put anything there, but an item that
+  ended up in it would not be counted.
 - **An unrolled loot table, vanilla locks, stacks of boxes, and items past slot 26** are
   refused, not supported.
 - **Admin snapshot restores.** If an inventory rollback or sync plugin puts back a snapshot
