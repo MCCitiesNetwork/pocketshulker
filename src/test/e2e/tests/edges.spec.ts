@@ -1,5 +1,5 @@
 import { test, expect, sleep, type PlayerWrapper, type ServerWrapper } from '@plugwright/runner';
-import { FULL, PLATFORM_Y, box, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
+import { FULL, PLATFORM_Y, box, serverSlot, clientOf, count, escrow, give, giveBox, itemJson, marker, openBox, ready, removeTestEntities } from './support/boxes.js';
 
 /*
  * Edges: fallbacks, other plugins, other players, mounts, portals, and the research-derived
@@ -456,4 +456,20 @@ test('a pressure plate the player is standing on with a box open still triggers'
     await sleep(500);
     expect(await box(server, player, 0)).toEqual({ tagged: false, contents: FULL });
     expect(await count(server, m)).toBe(192);
+});
+
+test('a stackable box that merges with a copy of itself while open does not double its contents', async ({ player, server }) => {
+    const m = marker();
+    await giveBox(server, player, m, 3);
+    expect(await server.execute(`pst stackable ${player.username} 0`)).toContain('ok');
+    const window = await openBox(player);
+    const before = await count(server, m);
+    // The copy is the open box exactly, tag and all, so it stacks onto it: two boxes in slot 0.
+    expect(await server.execute(`pst copyitem ${player.username} 0`)).toContain('ok');
+    expect((await serverSlot(server, player, 0))?.count).toBe(2);
+
+    player.bot.closeWindow(window);
+    await sleep(500);
+
+    expect(await count(server, m)).toBe(before);
 });

@@ -169,6 +169,21 @@ public final class PocketShulkerTestPlugin extends JavaPlugin {
             case "plantescrow" -> plantEscrow(player(args[1]), args[2], Integer.parseInt(args[3]));
             case "corruptescrow" -> corruptEscrow(player(args[1]), args[2]);
             case "staletag" -> staleTag(player(args[1]), Integer.parseInt(args[2]));
+            case "stackable" -> {
+                // What a plugin that lets empty shulker boxes stack does to one.
+                ItemStack item = player(args[1]).getInventory().getItem(Integer.parseInt(args[2]));
+                if (item == null) {
+                    yield "empty slot";
+                }
+                item.setData(DataComponentTypes.MAX_STACK_SIZE, 64);
+                yield "ok";
+            }
+            case "copyitem" -> {
+                // An exact copy of the item in the slot, added as any plugin adds an item.
+                Player target = player(args[1]);
+                ItemStack item = target.getInventory().getItem(Integer.parseInt(args[2]));
+                yield item == null || !target.getInventory().addItem(item.clone()).isEmpty() ? "not added" : "ok";
+            }
             case "invsee" -> {
                 // What OpenInv or InvSee++ do: show an admin another player's own inventory.
                 yield player(args[1]).openInventory(player(args[2]).getInventory()) == null ? "refused" : "opened";

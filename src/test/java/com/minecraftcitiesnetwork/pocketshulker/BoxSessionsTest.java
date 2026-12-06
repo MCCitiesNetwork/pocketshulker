@@ -60,6 +60,7 @@ class BoxSessionsTest {
         Mockito.when(this.inventory.getItem(0)).thenReturn(this.box);
         Mockito.when(this.items.sessionTag(this.box)).thenReturn(this.sessionId);
         Mockito.when(this.items.isEmpty(this.box)).thenReturn(true);
+        Mockito.when(this.box.getAmount()).thenReturn(1);
         this.sessions.start(new Session(this.sessionId, this.playerId, this.view));
     }
 
@@ -77,6 +78,20 @@ class BoxSessionsTest {
         Assertions.assertThrows(IllegalStateException.class, () -> this.boxSessions.endIfOpen(this.player));
 
         Mockito.verify(this.items).setContents(ArgumentMatchers.eq(this.box), ArgumentMatchers.any());
+        Mockito.verify(this.escrow).clear(this.player);
+    }
+
+    /** A stack of two copies of the box (made stackable by a plugin) would hold the contents twice. */
+    @Test
+    void aStackOfBoxesIsNeverFilledAndTheContentsAreGivenLoose() {
+        openBoxInSlotZero();
+        Mockito.when(this.box.getAmount()).thenReturn(2);
+
+        this.boxSessions.endIfOpen(this.player);
+
+        Mockito.verify(this.items, Mockito.never()).setContents(ArgumentMatchers.any(), ArgumentMatchers.any());
+        Mockito.verify(this.items).clearSessionTag(this.box);
+        Mockito.verify(this.inventory).addItem(this.diamonds);
         Mockito.verify(this.escrow).clear(this.player);
     }
 
